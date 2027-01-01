@@ -142,34 +142,39 @@ export default function AuthModal({
       return;
     }
     let cancelled = false;
-    fetch("/api/auth/my-registrations", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : { registrations: [] }))
-      .then(async (data: { registrations?: MyRegistrationItem[] }) => {
-        if (cancelled) return;
-        const regs = data.registrations ?? [];
-        setMyRegs(regs);
-        const qrEntries: Record<string, string> = {};
-        for (const reg of regs) {
-          try {
-            const origin = typeof window !== "undefined" ? window.location.origin : "";
-            qrEntries[reg.registrationId] = await QRCode.toDataURL(
-              `${origin}/pass/${encodeURIComponent(reg.registrationId)}`,
-              {
-                width: 160,
-                margin: 1,
-                errorCorrectionLevel: "M",
-                color: { dark: "#071421", light: "#ffffff" },
-              },
-            );
-          } catch {
-            // ignore QR failure
+    const loadRegs = () => {
+      fetch("/api/auth/my-registrations", { credentials: "same-origin", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { registrations: [] }))
+        .then(async (data: { registrations?: MyRegistrationItem[] }) => {
+          if (cancelled) return;
+          const regs = data.registrations ?? [];
+          setMyRegs(regs);
+          const qrEntries: Record<string, string> = {};
+          for (const reg of regs) {
+            try {
+              const origin = typeof window !== "undefined" ? window.location.origin : "";
+              qrEntries[reg.registrationId] = await QRCode.toDataURL(
+                `${origin}/pass/${encodeURIComponent(reg.registrationId)}`,
+                {
+                  width: 160,
+                  margin: 1,
+                  errorCorrectionLevel: "M",
+                  color: { dark: "#071421", light: "#ffffff" },
+                },
+              );
+            } catch {
+              // ignore QR failure
+            }
           }
-        }
-        if (!cancelled) setTaskQrMap(qrEntries);
-      })
-      .catch(() => {});
+          if (!cancelled) setTaskQrMap(qrEntries);
+        })
+        .catch(() => {});
+    };
+    loadRegs();
+    window.addEventListener("sparkverse:reg-changed", loadRegs);
     return () => {
       cancelled = true;
+      window.removeEventListener("sparkverse:reg-changed", loadRegs);
     };
   }, [open, user]);
 
@@ -258,6 +263,7 @@ export default function AuthModal({
         return;
       }
       onAuthenticated(data.user);
+      window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: data.user }));
       setEditForm((prev) => ({ ...prev, currentPassword: "", newPassword: "" }));
       setEditStatus("Profile saved and synced to your Sparkverse pass.");
       setProfileTab("overview");
@@ -304,6 +310,7 @@ export default function AuthModal({
         // ignore storage errors
       }
       onAuthenticated(body.user);
+      window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: body.user }));
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {
@@ -360,6 +367,7 @@ export default function AuthModal({
         // ignore storage errors
       }
       onAuthenticated(body.user);
+      window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: body.user }));
       setProfileTab("overview");
     } catch {
       setError("Could not reach the server. Please try again.");
@@ -376,6 +384,7 @@ export default function AuthModal({
       setJustCreated(false);
       setEditStatus(null);
       onLoggedOut();
+      window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: null }));
       onClose();
     } finally {
       setSubmitting(false);

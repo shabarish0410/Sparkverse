@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -18,8 +19,9 @@ import {
 import QuickTrackRegisterButton from "@/components/QuickTrackRegisterButton";
 import ThemeToggle from "@/components/ThemeToggle";
 import { tracks } from "@/data/tracks";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { DEFAULT_SITE_CONTENT, mergeTrackWithOverride } from "@/lib/cms";
-import { getSiteContent, listCoordinators } from "@/lib/db";
+import { getSiteContent, getUserBySessionToken, listCoordinators, type PublicUser } from "@/lib/db";
 import "./track-page.css";
 
 export const dynamic = "force-dynamic";
@@ -61,11 +63,19 @@ export default async function TrackDetailPage({
 
   let siteContent = DEFAULT_SITE_CONTENT;
   let dbCoordinators: ReturnType<typeof listCoordinators> = [];
+  let initialUser: PublicUser | null = null;
   try {
     siteContent = getSiteContent();
     dbCoordinators = listCoordinators(trackId);
   } catch (err) {
     console.error("TrackDetailPage DB fallback:", err);
+  }
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    initialUser = getUserBySessionToken(token);
+  } catch (err) {
+    console.error("TrackDetailPage auth lookup fallback:", err);
   }
   const override = siteContent.tracks.items.find((item) => item.id === trackId);
   const track = mergeTrackWithOverride(rawTrack, override);
@@ -120,6 +130,7 @@ export default async function TrackDetailPage({
             <QuickTrackRegisterButton
               trackId={track.id}
               trackTitle={track.title}
+              initialUser={initialUser}
               className="tp-header-cta"
             >
               Register for Track <ArrowUpRight size={14} aria-hidden="true" />
@@ -189,6 +200,7 @@ export default async function TrackDetailPage({
                 <QuickTrackRegisterButton
                   trackId={track.id}
                   trackTitle={track.title}
+                  initialUser={initialUser}
                   className="tp-btn tp-btn-primary"
                 >
                   Register for This Track <ArrowRight size={16} aria-hidden="true" />
@@ -459,6 +471,7 @@ export default async function TrackDetailPage({
             <QuickTrackRegisterButton
               trackId={track.id}
               trackTitle={track.title}
+              initialUser={initialUser}
               className="tp-btn tp-btn-primary tp-btn-lg"
             >
               Register for This Track <ArrowUpRight size={18} aria-hidden="true" />

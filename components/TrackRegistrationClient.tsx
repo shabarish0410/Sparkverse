@@ -13,9 +13,11 @@ import { mergeTrackWithOverride, type RegistrationFormContent, type TracksSectio
 export default function TrackRegistrationClient({
   registrationContent,
   tracksContent,
+  initialUser = null,
 }: {
   registrationContent?: RegistrationFormContent;
   tracksContent?: TracksSectionContent;
+  initialUser?: UserProfile | null;
 }) {
   const resolvedTracks = tracks.map((track) => {
     const override = tracksContent?.items?.find((item) => item.id === track.id);
@@ -23,12 +25,12 @@ export default function TrackRegistrationClient({
   });
   const [selectedTrackId, setSelectedTrackId] = useState("");
   const [isCompact, setIsCompact] = useState(false);
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [authLoaded, setAuthLoaded] = useState(false);
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [authLoaded, setAuthLoaded] = useState(Boolean(initialUser));
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [preview, setPreview] = useState<RegistrationPreview>({
-    fullName: "",
-    collegeName: "",
+    fullName: initialUser?.fullName || "",
+    collegeName: initialUser?.collegeName || "",
     registrationId: "",
   });
 
@@ -37,14 +39,28 @@ export default function TrackRegistrationClient({
     if (param && tracks.some((track) => track.id === param)) {
       setSelectedTrackId(param);
     }
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : { user: null }))
-      .then((data: { user?: UserProfile | null }) => {
-        if (data?.user) setUser(data.user);
+    const onAuthChanged = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile | null>).detail ?? null;
+      setUser(detail);
+      setAuthLoaded(true);
+    };
+    window.addEventListener("sparkverse:auth-changed", onAuthChanged);
+
+    if (!initialUser) {
+      fetch("/api/auth/me", {
+        credentials: "same-origin",
+        cache: "no-store",
       })
-      .catch(() => {})
-      .finally(() => setAuthLoaded(true));
-  }, []);
+        .then((res) => (res.ok ? res.json() : { user: null }))
+        .then((data: { user?: UserProfile | null }) => {
+          if (data?.user) setUser(data.user);
+        })
+        .catch(() => {})
+        .finally(() => setAuthLoaded(true));
+    }
+
+    return () => window.removeEventListener("sparkverse:auth-changed", onAuthChanged);
+  }, [initialUser]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 1020px)");

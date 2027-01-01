@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { tracks } from "@/data/tracks";
 import { mergeTrackWithOverride, type TracksSectionContent } from "@/lib/cms";
 
@@ -13,9 +13,11 @@ gsap.registerPlugin(ScrollTrigger);
 export default function TrackShowcase({
   onRegisterTrack,
   tracksContent,
+  registeredTrackIds = [],
 }: {
   onRegisterTrack?: (trackId: string) => void;
   tracksContent?: TracksSectionContent;
+  registeredTrackIds?: string[];
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const resolvedTracks = tracks.map((track) => {
@@ -184,7 +186,15 @@ export default function TrackShowcase({
                       )}
                     </div>
                     <div className="timeline-card-body track-tl-body">
-                      <span className="timeline-date track-tl-label">{track.label}</span>
+                      <div className="track-tl-label-row">
+                        <span className="timeline-date track-tl-label">{track.label}</span>
+                        {registeredTrackIds.includes(track.id) && (
+                          <span className="track-registered-pill">
+                            <CheckCircle2 size={12} aria-hidden="true" />
+                            Registered
+                          </span>
+                        )}
+                      </div>
                       <h3>{track.title}</h3>
                       <p>{track.description}</p>
                       <div className="track-tl-actions">

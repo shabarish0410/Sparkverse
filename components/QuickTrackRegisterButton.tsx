@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, Loader2, User, Users, X } from "lucide-react";
 import AuthModal, { type UserProfile } from "@/components/AuthModal";
 
@@ -18,18 +18,20 @@ type ConfirmedReg = {
 export default function QuickTrackRegisterButton({
   trackId,
   trackTitle,
+  initialUser = null,
   className,
   children,
 }: {
   trackId: string;
   trackTitle: string;
+  initialUser?: UserProfile | null;
   className?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
   const [mode, setMode] = useState<"choose" | "team" | "done">("choose");
   const [teamName, setTeamName] = useState("");
   const [teamSize, setTeamSize] = useState(2);
@@ -39,12 +41,36 @@ export default function QuickTrackRegisterButton({
   const [confirmed, setConfirmed] = useState<ConfirmedReg | null>(null);
   const [qrUrl, setQrUrl] = useState("");
 
+  useEffect(() => {
+    setUser(initialUser);
+  }, [initialUser]);
+
+  useEffect(() => {
+    const onAuthChanged = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile | null>).detail ?? null;
+      setUser(detail);
+    };
+    window.addEventListener("sparkverse:auth-changed", onAuthChanged);
+    return () => window.removeEventListener("sparkverse:auth-changed", onAuthChanged);
+  }, []);
+
   const handleTriggerClick = async () => {
     setError(null);
+    // Already authenticated (from SSR cookie or live auth state): open registration immediately!
+    if (user) {
+      setMode("choose");
+      setConfirmed(null);
+      setQrUrl("");
+      setOpen(true);
+      return;
+    }
     setChecking(true);
     try {
-      const res = await fetch("/api/auth/me");
-      const data = (await res.json()) as { user?: UserProfile | null };
+      const res = await fetch("/api/auth/me", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const data = (await res.json().catch(() => ({}))) as { user?: UserProfile | null };
       if (!res.ok || !data.user) {
         setAuthPromptOpen(true);
         return;
@@ -80,6 +106,7 @@ export default function QuickTrackRegisterButton({
       const res = await fetch("/api/registrations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({
           quickRegister: true,
           fullName: user.fullName,
@@ -117,6 +144,7 @@ export default function QuickTrackRegisterButton({
       );
       setQrUrl(url);
       setMode("done");
+      window.dispatchEvent(new CustomEvent("sparkverse:reg-changed"));
     } catch {
       setError("Network error while registering.");
     } finally {

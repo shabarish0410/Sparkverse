@@ -5,7 +5,11 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUpRight,
+  CalendarDays,
+  Compass,
+  Lock,
   Menu,
+  QrCode,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -14,6 +18,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useEffect, useState, type ReactNode } from "react";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import AuthModal, { type UserProfile } from "@/components/AuthModal";
 import CoordinatorLoginModal, { type AdminProfile } from "@/components/CoordinatorLoginModal";
 import EventTimeline from "@/components/EventTimeline";
@@ -68,13 +73,20 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-export default function HomeClient({ initialContent }: { initialContent: SiteContent }) {
+export default function HomeClient({
+  initialContent,
+  initialUser = null,
+}: {
+  initialContent: SiteContent;
+  initialUser?: UserProfile | null;
+}) {
   const [content] = useState<SiteContent>(initialContent);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedGallery, setSelectedGallery] = useState<SiteContent["gallery"]["items"][number] | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "login">("register");
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [registeredTrackIds, setRegisteredTrackIds] = useState<string[]>([]);
   const [coordOpen, setCoordOpen] = useState(false);
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
 
@@ -84,20 +96,53 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
   };
 
   useEffect(() => {
-    fetch("/api/auth/me", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : { user: null }))
-      .then((data: { user?: UserProfile | null }) => {
-        if (data?.user) setUser(data.user);
-      })
-      .catch(() => {});
+    const onAuthChanged = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile | null>).detail ?? null;
+      setUser(detail);
+    };
+    window.addEventListener("sparkverse:auth-changed", onAuthChanged);
 
-    fetch("/api/admin/me", { credentials: "same-origin" })
+    if (!initialUser) {
+      fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { user: null }))
+        .then((data: { user?: UserProfile | null }) => {
+          if (data?.user) setUser(data.user);
+        })
+        .catch(() => {});
+    }
+
+    fetch("/api/admin/me", { credentials: "same-origin", cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { admin: null }))
       .then((data: { admin?: AdminProfile | null }) => {
         if (data?.admin) setAdmin(data.admin);
       })
       .catch(() => {});
-  }, []);
+
+    return () => window.removeEventListener("sparkverse:auth-changed", onAuthChanged);
+  }, [initialUser]);
+
+  useEffect(() => {
+    if (!user) {
+      setRegisteredTrackIds([]);
+      return;
+    }
+    const loadRegs = () => {
+      fetch("/api/auth/my-registrations", { credentials: "same-origin", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { registrations: [] }))
+        .then((data: { registrations?: Array<{ trackId: string }> }) => {
+          setRegisteredTrackIds((data.registrations ?? []).map((r) => r.trackId));
+        })
+        .catch(() => {});
+    };
+    loadRegs();
+    window.addEventListener("sparkverse:reg-changed", loadRegs);
+    return () => window.removeEventListener("sparkverse:reg-changed", loadRegs);
+  }, [user]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => cancelAnimationFrame(frame);
+  }, [user]);
 
   useEffect(() => {
     if (!selectedGallery) return;
@@ -340,6 +385,57 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
             </div>
           </section>
 
+          {user && (
+            <section className="student-portal-strip" aria-label="Logged-in student portal">
+              <div className="content-width">
+                <SpotlightCard className="student-portal-card border-beam-card">
+                  <div className="student-portal-identity">
+                    <span className="student-portal-kicker">
+                      <ShieldCheck size={13} aria-hidden="true" />
+                      MEMBER PORTAL UNLOCKED
+                    </span>
+                    <h2>
+                      Welcome back, <span>{user.fullName.split(" ")[0]}.</span>
+                    </h2>
+                    <p>
+                      <strong>{user.memberId}</strong> · {user.department} · {user.yearOfStudy}
+                    </p>
+                  </div>
+
+                  <div className="student-portal-stats">
+                    <div className="student-portal-stat">
+                      <strong>{registeredTrackIds.length}</strong>
+                      <span>Registered Tracks</span>
+                    </div>
+                    <div className="student-portal-stat">
+                      <strong>{content.timeline.items.length}</strong>
+                      <span>Timeline Milestones</span>
+                    </div>
+                  </div>
+
+                  <div className="student-portal-actions">
+                    <a href="#tracks" className="student-portal-btn student-portal-btn-primary">
+                      <Compass size={14} aria-hidden="true" />
+                      <span>Hack Tracks</span>
+                    </a>
+                    <a href="#schedule" className="student-portal-btn">
+                      <CalendarDays size={14} aria-hidden="true" />
+                      <span>Hack Timeline</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="student-portal-btn"
+                      onClick={() => openAuth("login")}
+                    >
+                      <QrCode size={14} aria-hidden="true" />
+                      <span>My QRs &amp; Profile</span>
+                    </button>
+                  </div>
+                </SpotlightCard>
+              </div>
+            </section>
+          )}
+
           <section className="about section-pad" id="about">
             <div className="content-width about-layout">
               <Reveal className="about-heading-wrap">
@@ -408,54 +504,115 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
             <div className="about-orbit-mark" data-parallax aria-hidden="true" />
           </section>
 
-          <TrackShowcase tracksContent={content.tracks} />
+          {user ? (
+            <>
+              <TrackShowcase
+                tracksContent={content.tracks}
+                registeredTrackIds={registeredTrackIds}
+              />
 
-          <section className="experience-section section-pad" id="experiences">
-            <div className="content-width">
-              <Reveal className="section-head experience-head">
-                <div>
-                  <SectionLabel>{content.experiences.label}</SectionLabel>
-                  <h2 className="display-heading" data-story-reveal>
-                    {content.experiences.heading}<br /><span>{content.experiences.headingAccent}</span>
-                  </h2>
-                </div>
-                <p className="section-intro">{content.experiences.intro}</p>
-              </Reveal>
-              <div className="experience-grid">
-                {content.experiences.items.map((item, index) => (
-                  <Reveal key={item.id} delay={(index % 4) * 0.05} className={`experience-card experience-${item.kind}`}>
-                    <SpotlightCard className="experience-spotlight">
-                      <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
-                        {item.imageUrl ? (
-                          <img
-                            src={item.imageUrl}
-                            alt=""
-                            style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
-                          />
-                        ) : (
-                          <>
-                            <span className="exp-shape exp-shape-a" />
-                            <span className="exp-shape exp-shape-b" />
-                            <span className="exp-shape exp-shape-c" />
-                            <span className="exp-shape exp-shape-d" />
-                          </>
-                        )}
-                      </div>
-                      <div className="experience-info">
-                        <div>
-                          <h3>{item.title}</h3>
-                          <p>{item.copy}</p>
-                        </div>
-                        <ArrowUpRight className="experience-arrow" size={18} />
-                      </div>
-                    </SpotlightCard>
+              <section className="experience-section section-pad" id="experiences">
+                <div className="content-width">
+                  <Reveal className="section-head experience-head">
+                    <div>
+                      <SectionLabel>{content.experiences.label}</SectionLabel>
+                      <h2 className="display-heading" data-story-reveal>
+                        {content.experiences.heading}<br /><span>{content.experiences.headingAccent}</span>
+                      </h2>
+                    </div>
+                    <p className="section-intro">{content.experiences.intro}</p>
                   </Reveal>
-                ))}
-              </div>
-            </div>
-          </section>
+                  <div className="experience-grid">
+                    {content.experiences.items.map((item, index) => (
+                      <Reveal key={item.id} delay={(index % 4) * 0.05} className={`experience-card experience-${item.kind}`}>
+                        <SpotlightCard className="experience-spotlight">
+                          <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
+                            {item.imageUrl ? (
+                              <img
+                                src={item.imageUrl}
+                                alt=""
+                                style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
+                              />
+                            ) : (
+                              <>
+                                <span className="exp-shape exp-shape-a" />
+                                <span className="exp-shape exp-shape-b" />
+                                <span className="exp-shape exp-shape-c" />
+                                <span className="exp-shape exp-shape-d" />
+                              </>
+                            )}
+                          </div>
+                          <div className="experience-info">
+                            <div>
+                              <h3>{item.title}</h3>
+                              <p>{item.copy}</p>
+                            </div>
+                            <ArrowUpRight className="experience-arrow" size={18} />
+                          </div>
+                        </SpotlightCard>
+                      </Reveal>
+                    ))}
+                  </div>
+                </div>
+              </section>
 
-          <EventTimeline timelineContent={content.timeline} />
+              <EventTimeline timelineContent={content.timeline} />
+            </>
+          ) : (
+            <section className="member-lock-section section-dark section-pad" id="tracks" aria-labelledby="member-lock-heading">
+              <span id="experiences" className="anchor-alias" aria-hidden="true" />
+              <span id="schedule" className="anchor-alias" aria-hidden="true" />
+              <div className="content-width">
+                <SpotlightCard className="member-lock-card border-beam-card">
+                  <div className="member-lock-badge">
+                    <Lock size={14} aria-hidden="true" />
+                    <span>STUDENT MEMBER ACCESS</span>
+                  </div>
+                  <h2 id="member-lock-heading">
+                    Sign In to Unlock <span>Hack Tracks, Timelines &amp; Experiences.</span>
+                  </h2>
+                  <p>
+                    Create your Sparkverse student profile or log in with your <strong>SV27</strong> ID (or email) to unlock all {content.tracks.items.length} innovation tracks, the full animated hack timeline &amp; schedule, instant track registration, and your live scannable QR passes.
+                  </p>
+
+                  <div className="member-lock-preview-grid">
+                    <div className="member-lock-tile">
+                      <Compass size={18} aria-hidden="true" />
+                      <strong>{content.tracks.items.length} Hack Tracks</strong>
+                      <span>Explore guidelines, rules, coordinators &amp; register</span>
+                    </div>
+                    <div className="member-lock-tile">
+                      <CalendarDays size={18} aria-hidden="true" />
+                      <strong>Hack Timeline &amp; Flow</strong>
+                      <span>Full milestone schedule, rounds, timings &amp; venue</span>
+                    </div>
+                    <div className="member-lock-tile">
+                      <QrCode size={18} aria-hidden="true" />
+                      <strong>Personal &amp; Team QRs</strong>
+                      <span>Instant registration badges synced to your profile</span>
+                    </div>
+                  </div>
+
+                  <div className="member-lock-actions">
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => openAuth("register")}
+                    >
+                      Create Student Profile <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => openAuth("login")}
+                    >
+                      Already Registered? Log In
+                    </button>
+                  </div>
+                </SpotlightCard>
+              </div>
+            </section>
+          )}
 
           <section className="team-section section-pad" id="team">
             <div className="content-width">
