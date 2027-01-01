@@ -1009,7 +1009,10 @@ export function verifyAdminCredentials(adminId: string, password: string): Publi
   };
 }
 
-export function createAdminSession(adminId: string): { token: string; expiresAt: string } {
+export function createAdminSession(
+  adminId: string,
+  fallbackAdmin?: PublicAdmin,
+): { token: string; expiresAt: string } {
   const db = initDatabase();
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + ADMIN_SESSION_DAYS * 24 * 60 * 60 * 1000);
@@ -1030,16 +1033,18 @@ export function createAdminSession(adminId: string): { token: string; expiresAt:
       }
     | undefined;
 
-  const adminPayload: PublicAdmin | null = row
-    ? {
-        adminId: row.admin_id,
-        name: row.name,
-        role: row.role,
-        email: row.email,
-        assignedTrackId: row.assigned_track_id || "all",
-        createdAt: row.created_at,
-      }
-    : null;
+  const adminPayload: PublicAdmin | null =
+    fallbackAdmin ??
+    (row
+      ? {
+          adminId: row.admin_id,
+          name: row.name,
+          role: row.role,
+          email: row.email,
+          assignedTrackId: row.assigned_track_id || "all",
+          createdAt: row.created_at,
+        }
+      : null);
 
   const token = adminPayload
     ? signStatelessSession({
@@ -1051,13 +1056,15 @@ export function createAdminSession(adminId: string): { token: string; expiresAt:
     : crypto.randomBytes(32).toString("hex");
   const tokenHash = hashSessionToken(token);
 
-  try {
-    db.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").run(createdAt.toISOString());
-    db.prepare(
-      "INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-    ).run(tokenHash, adminId, expiresAt.toISOString(), createdAt.toISOString());
-  } catch (err) {
-    console.error("createAdminSession DB write warning:", err);
+  if (row) {
+    try {
+      db.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").run(createdAt.toISOString());
+      db.prepare(
+        "INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+      ).run(tokenHash, row.admin_id, expiresAt.toISOString(), createdAt.toISOString());
+    } catch (err) {
+      console.error("createAdminSession DB write warning:", err);
+    }
   }
 
   return { token, expiresAt: expiresAt.toISOString() };
@@ -1138,6 +1145,72 @@ export function listAdminAccounts(): PublicAdmin[] {
     assignedTrackId: row.assigned_track_id || "all",
     createdAt: row.created_at,
   }));
+}
+
+export function updateAdminProfile(
+  adminId: string,
+  input: { name: string; role: string; email: string },
+  sessionAdmin?: PublicAdmin,
+): PublicAdmin {
+  const db = initDatabase();
+  const normalizedId = adminId.trim().toUpperCase();
+  const nextEmail = input.email.trim().toLowerCase();
+
+  const existing = db
+    .prepare(
+      `SELECT admin_id, name, role, email, assigned_track_id, created_at
+       FROM admins WHERE UPPER(admin_id) = ? LIMIT 1`,
+    )
+    .get(normalizedId) as
+    | {
+        admin_id: string;
+        name: string;
+        role: string;
+        email: string;
+        assigned_track_id: string;
+        created_at: string;
+      }
+    | undefined;
+
+  if (!existing) {
+    if (!sessionAdmin) {
+      throw new Error(`Coordinator ID "${normalizedId}" not found.`);
+    }
+    return {
+      ...sessionAdmin,
+      name: input.name.trim(),
+      role: input.role.trim() || sessionAdmin.role,
+      email: nextEmail,
+    };
+  }
+
+  if (nextEmail !== existing.email.toLowerCase()) {
+    const dupEmail = db
+      .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? AND UPPER(admin_id) != ? LIMIT 1")
+      .get(nextEmail, normalizedId);
+    if (dupEmail) {
+      throw new Error("Another coordinator account already uses this email address.");
+    }
+  }
+
+  const nextName = input.name.trim();
+  const nextRole = input.role.trim() || existing.role;
+
+  db.prepare("UPDATE admins SET name = ?, role = ?, email = ? WHERE UPPER(admin_id) = ?").run(
+    nextName,
+    nextRole,
+    nextEmail,
+    normalizedId,
+  );
+
+  return {
+    adminId: existing.admin_id,
+    name: nextName,
+    role: nextRole,
+    email: nextEmail,
+    assignedTrackId: existing.assigned_track_id || "all",
+    createdAt: existing.created_at,
+  };
 }
 
 export function changeAdminPassword(
@@ -1233,6 +1306,12 @@ export function createAdminAccount(input: {
   if (existing) {
     throw new Error(`Coordinator ID "${adminId}" already exists.`);
   }
+  const existingEmail = db
+    .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? LIMIT 1")
+    .get(email);
+  if (existingEmail) {
+    throw new Error(`A coordinator with email "${email}" already exists.`);
+  }
 
   db.prepare(
     `INSERT INTO admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
@@ -1290,6 +1369,14 @@ export function updateAdminAccount(input: {
 
   const nextTrack = adminId === "COORD-01" ? "all" : input.assignedTrackId.trim() || "all";
   const nextEmail = (input.email?.trim() || existing.email).toLowerCase();
+  if (nextEmail !== existing.email.toLowerCase()) {
+    const dupEmail = db
+      .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? AND UPPER(admin_id) != ? LIMIT 1")
+      .get(nextEmail, adminId);
+    if (dupEmail) {
+      throw new Error(`Another coordinator already uses email "${nextEmail}".`);
+    }
+  }
   const nextPasswordHash =
     input.password && input.password.trim().length > 0
       ? hashPassword(input.password)

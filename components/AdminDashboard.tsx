@@ -1,22 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import QRCode from "qrcode";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import {
+  ArrowUpRight,
   CheckCircle2,
   ClipboardList,
   ExternalLink,
-  Eye,
-  EyeOff,
   ImagePlus,
-  KeyRound,
   LayoutGrid,
   LogOut,
+  Menu,
   Pencil,
   Plus,
   QrCode,
   Save,
-  ShieldCheck,
+  Settings,
   Sparkles,
   Trash2,
   Upload,
@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import AttendanceScannerPanel from "@/components/AttendanceScannerPanel";
+import CoordinatorSettingsModal from "@/components/CoordinatorSettingsModal";
 import EventRegistrationsPanel from "@/components/EventRegistrationsPanel";
 import ThemeToggle from "@/components/ThemeToggle";
 import type { AdminProfile } from "@/components/CoordinatorLoginModal";
@@ -111,20 +112,28 @@ function ImageUploader({ label, value, onChange, onStatus }: ImageUploaderProps)
 }
 
 export default function AdminDashboard({
-  admin,
+  admin: initialAdmin,
   initialContent,
   initialCoordinators,
+  initialAccounts = [],
 }: {
   admin: AdminProfile;
   initialContent: SiteContent;
   initialCoordinators: CoordinatorRecord[];
+  initialAccounts?: AdminProfile[];
 }) {
+  const [currentAdmin, setCurrentAdmin] = useState<AdminProfile>(initialAdmin);
+  const admin = currentAdmin;
   const isChiefAdmin = !admin.assignedTrackId || admin.assignedTrackId === "all";
+  const trackLabel = isChiefAdmin
+    ? "All Tracks (Chief Admin)"
+    : defaultTracks.find((t) => t.id === admin.assignedTrackId)?.title || admin.assignedTrackId || "Assigned Track";
+
   const [tab, setTab] = useState<MainTab>(isChiefAdmin ? "coordinators" : "attendance");
   const [sectionTab, setSectionTab] = useState<SectionSubTab>("about");
   const [content, setContent] = useState<SiteContent>(initialContent);
   const [coordinators, setCoordinators] = useState<CoordinatorRecord[]>(initialCoordinators);
-  const [adminAccounts, setAdminAccounts] = useState<AdminProfile[]>([]);
+  const [adminAccounts, setAdminAccounts] = useState<AdminProfile[]>(initialAccounts);
   const [accountForm, setAccountForm] = useState({
     adminId: "",
     name: "",
@@ -134,49 +143,21 @@ export default function AdminDashboard({
   });
   const [status, setStatus] = useState<{ text: string; isError: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [pwOpen, setPwOpen] = useState(false);
-  const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [pwShow, setPwShow] = useState(false);
-  const [pwError, setPwError] = useState("");
-  const [pwSaving, setPwSaving] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [coordQrUrl, setCoordQrUrl] = useState("");
 
-  const handleOwnPasswordChange = async (event: FormEvent) => {
-    event.preventDefault();
-    setPwError("");
-    if (!pwForm.currentPassword) {
-      setPwError("Please enter your current password.");
-      return;
-    }
-    if (pwForm.newPassword.length < 6) {
-      setPwError("New password must be at least 6 characters.");
-      return;
-    }
-    if (pwForm.newPassword !== pwForm.confirmPassword) {
-      setPwError("New passwords do not match.");
-      return;
-    }
-    setPwSaving(true);
-    try {
-      const res = await fetch("/api/admin/password", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify(pwForm),
-      });
-      const json = (await res.json().catch(() => ({}))) as { error?: string; ok?: boolean };
-      if (!res.ok || !json.ok) {
-        setPwError(json.error || "Unable to change password.");
-        return;
-      }
-      setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setPwOpen(false);
-      notify("Your coordinator password has been updated.");
-    } catch {
-      setPwError("Network error while changing password.");
-    } finally {
-      setPwSaving(false);
-    }
-  };
+  useEffect(() => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    QRCode.toDataURL(`${origin}/pass/${encodeURIComponent(admin.adminId)}`, {
+      width: 140,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0b1a2a", light: "#ffffff" },
+    })
+      .then((url) => setCoordQrUrl(url))
+      .catch(() => {});
+  }, [admin.adminId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -388,11 +369,113 @@ export default function AdminDashboard({
     }));
   };
 
+  const navItems: Array<{ id: MainTab; label: string; Icon: typeof QrCode }> = [
+    {
+      id: "attendance",
+      label: isChiefAdmin ? "QR Attendance" : "My Track QR",
+      Icon: QrCode,
+    },
+    { id: "registrations", label: "Registrations", Icon: ClipboardList },
+    ...(isChiefAdmin
+      ? [
+          { id: "coordinators" as const, label: "Coordinators", Icon: Users },
+          { id: "hero" as const, label: "Hero & Banners", Icon: Sparkles },
+          { id: "tracks" as const, label: "Tracks & Form", Icon: LayoutGrid },
+          { id: "sections" as const, label: "Page Sections", Icon: Pencil },
+        ]
+      : []),
+  ];
+
+  const coordSidebarContent = (
+    <>
+      <div className="hub-side-head">
+        <div className="hub-side-title">
+          <QrCode size={15} aria-hidden="true" />
+          <span>Coordinator Pass</span>
+        </div>
+        <span className="hub-side-count">{isChiefAdmin ? "ALL" : "1"}</span>
+      </div>
+
+      <div className="hub-pass-card hub-pass-card-primary">
+        <div className="hub-pass-card-top">
+          <div style={{ minWidth: 0 }}>
+            <span className="hub-pass-eyebrow">{isChiefAdmin ? "CHIEF ADMIN" : "TRACK COORDINATOR"}</span>
+            <strong className="hub-pass-id">{admin.adminId}</strong>
+            <span className="hub-pass-sub">{admin.name}</span>
+          </div>
+          {coordQrUrl && (
+            <img src={coordQrUrl} alt={`Coordinator pass QR for ${admin.adminId}`} className="hub-pass-qr" />
+          )}
+        </div>
+        <div className="hub-pass-card-foot">
+          <span>{trackLabel}</span>
+          <Link href={`/pass/${encodeURIComponent(admin.adminId)}`} className="hub-pass-link">
+            Open <ArrowUpRight size={12} />
+          </Link>
+        </div>
+      </div>
+
+      <div className="hub-side-divider">
+        <span>STUDIO SECTIONS</span>
+      </div>
+
+      <nav className="hub-side-nav" aria-label="Coordinator studio navigation">
+        {navItems.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`hub-side-nav-btn${tab === id ? " is-active" : ""}`}
+            onClick={() => {
+              setTab(id);
+              setMobileMenuOpen(false);
+            }}
+          >
+            <Icon size={15} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="hub-side-actions">
+        <button
+          type="button"
+          className="hub-btn-ghost hub-btn-sm"
+          style={{ width: "100%", justifyContent: "flex-start" }}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setSettingsOpen(true);
+          }}
+        >
+          <Settings size={14} aria-hidden="true" />
+          <span>Profile &amp; Password</span>
+        </button>
+        <Link
+          href="/"
+          target="_blank"
+          className="hub-btn-ghost hub-btn-sm"
+          style={{ width: "100%", justifyContent: "flex-start" }}
+        >
+          <ExternalLink size={14} aria-hidden="true" />
+          <span>View Live Site</span>
+        </Link>
+        <button
+          type="button"
+          className="hub-btn-ghost hub-btn-sm"
+          style={{ width: "100%", justifyContent: "flex-start", color: "#ef4444" }}
+          onClick={handleLogout}
+        >
+          <LogOut size={14} aria-hidden="true" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
-    <div className="admin-shell">
-      <header className="admin-header">
-        <div className="admin-header-inner">
-          <div className="admin-brand-group">
+    <div className="hub-shell admin-shell">
+      <header className="hub-topbar">
+        <div className="hub-topbar-inner">
+          <div className="hub-topbar-left">
             <Link href="/" className="wordmark" aria-label="Sparkverse home">
               <span className="brand-mark" aria-hidden="true">
                 <img src="/sparkverse-mark.png" alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
@@ -401,144 +484,112 @@ export default function AdminDashboard({
                 SPARK<span>VERSE</span>
               </span>
             </Link>
-            <span className="admin-badge">
-              <ShieldCheck size={13} />
-              <span>Coordinator Studio</span>
-            </span>
+            <span className="hub-portal-pill">Coordinator Studio</span>
           </div>
 
-          <div className="admin-header-actions">
-            <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
-              Signed in as <strong style={{ color: "var(--ink)" }}>{admin.name}</strong> ({admin.adminId})
-            </span>
+          <div className="hub-topbar-actions">
+            <button
+              type="button"
+              className="hub-mobile-pass-btn"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <Menu size={14} aria-hidden="true" />
+              <span>Menu &amp; Pass</span>
+            </button>
             <ThemeToggle />
             <button
               type="button"
-              className="admin-btn-ghost"
-              onClick={() => {
-                setPwError("");
-                setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-                setPwOpen(true);
-              }}
+              className="hub-btn-ghost"
+              onClick={() => setSettingsOpen(true)}
             >
-              <KeyRound size={14} />
-              <span>Password</span>
+              <UserRound size={14} aria-hidden="true" />
+              <span>{admin.name.split(" ")[0]}</span>
+              <span className="hub-id-chip">{admin.adminId}</span>
             </button>
-            <Link href="/" target="_blank" className="admin-btn-ghost">
-              <span>View Live Site</span>
-              <ExternalLink size={14} />
-            </Link>
-            <button type="button" className="admin-btn-danger" onClick={handleLogout}>
-              <LogOut size={14} />
-              <span>Sign Out</span>
+            <button
+              type="button"
+              className="hub-btn-icon"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={handleLogout}
+            >
+              <LogOut size={15} />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="admin-main">
-        <div className="admin-hero-bar">
-          <div>
-            <span className="admin-badge">LIVE SITE CMS &amp; COORDINATOR MANAGEMENT</span>
-            <h1>Manage Sparkverse 2027</h1>
-            <p>
-              Scan QR attendance, add coordinators, upload banners and artwork, edit all 5 tracks, registration form copy, and every section on the site.
-            </p>
-          </div>
-        </div>
+      <div className="hub-layout">
+        <aside className="hub-sidebar" aria-label="Coordinator pass and navigation">
+          {coordSidebarContent}
+        </aside>
 
-        <div className="admin-kpi-grid">
-          <div className="admin-kpi-card" style={{ ["--kpi-accent" as string]: "#009DFF" }}>
-            <span>Event Tracks</span>
-            <strong>{content.tracks.items.length} Live</strong>
-          </div>
-          <div className="admin-kpi-card" style={{ ["--kpi-accent" as string]: "#14F1C9" }}>
-            <span>Coordinators</span>
-            <strong>{coordinators.length} Active</strong>
-          </div>
-          <div className="admin-kpi-card" style={{ ["--kpi-accent" as string]: "#C084FC" }}>
-            <span>CMS Sections</span>
-            <strong>9 Editable</strong>
-          </div>
-          <div className="admin-kpi-card" style={{ ["--kpi-accent" as string]: "#F59E0B" }}>
-            <span>QR Attendance</span>
-            <strong>Live Ready</strong>
-          </div>
-        </div>
-
-        {status && (
-          <div className={`admin-toast ${status.isError ? "is-err" : "is-ok"}`} role="status">
-            <CheckCircle2 size={16} />
-            <span>{status.text}</span>
+        {mobileMenuOpen && (
+          <div
+            className="hub-drawer-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Coordinator studio menu"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <div className="hub-drawer" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="hub-drawer-close"
+                aria-label="Close studio menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={18} />
+              </button>
+              {coordSidebarContent}
+            </div>
           </div>
         )}
 
-        <div className="admin-tabs" role="tablist" aria-label="Admin sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "attendance"}
-            className={`admin-tab${tab === "attendance" ? " is-active" : ""}`}
-            onClick={() => setTab("attendance")}
-          >
-            <QrCode size={15} />
-            <span>{isChiefAdmin ? "QR Attendance & All Participations" : "My Track Participations & QR"}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "registrations"}
-            className={`admin-tab${tab === "registrations" ? " is-active" : ""}`}
-            onClick={() => setTab("registrations")}
-          >
-            <ClipboardList size={15} />
-            <span>Event Registrations</span>
-          </button>
-          {isChiefAdmin && (
-            <>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "coordinators"}
-                className={`admin-tab${tab === "coordinators" ? " is-active" : ""}`}
-                onClick={() => setTab("coordinators")}
-              >
-                <Users size={15} />
+        <main className="hub-main">
+          <div className="hub-welcome">
+            <div>
+              <h1>{admin.name}</h1>
+              <p>
+                <span>{admin.adminId}</span> · {admin.role} · {trackLabel}
+              </p>
+            </div>
+            <div className="hub-welcome-stats">
+              <div className="hub-stat-box">
+                <strong>{content.tracks.items.length}</strong>
+                <span>Tracks</span>
+              </div>
+              <div className="hub-stat-box">
+                <strong>{coordinators.length}</strong>
                 <span>Coordinators</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "hero"}
-                className={`admin-tab${tab === "hero" ? " is-active" : ""}`}
-                onClick={() => setTab("hero")}
-              >
-                <Sparkles size={15} />
-                <span>Hero &amp; Banners</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "tracks"}
-                className={`admin-tab${tab === "tracks" ? " is-active" : ""}`}
-                onClick={() => setTab("tracks")}
-              >
-                <LayoutGrid size={15} />
-                <span>Tracks &amp; Registration</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "sections"}
-                className={`admin-tab${tab === "sections" ? " is-active" : ""}`}
-                onClick={() => setTab("sections")}
-              >
-                <Pencil size={15} />
-                <span>All Page Sections</span>
-              </button>
-            </>
+              </div>
+              <div className="hub-stat-box">
+                <strong>{isChiefAdmin ? "All" : "1"}</strong>
+                <span>Track Scope</span>
+              </div>
+            </div>
+          </div>
+
+          {status && (
+            <div className={`admin-toast ${status.isError ? "is-err" : "is-ok"}`} role="status">
+              <CheckCircle2 size={16} />
+              <span>{status.text}</span>
+            </div>
           )}
-        </div>
+
+          <nav className="hub-nav" aria-label="Studio tabs">
+            {navItems.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`hub-nav-btn${tab === id ? " is-active" : ""}`}
+                onClick={() => setTab(id)}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
 
         {tab === "attendance" && (
           <AttendanceScannerPanel
@@ -2040,119 +2091,21 @@ export default function AdminDashboard({
             )}
           </div>
         )}
-      </main>
+        </main>
+      </div>
 
-      {pwOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 80,
-            background: "rgba(0, 0, 0, 0.7)",
-            display: "grid",
-            placeItems: "center",
-            padding: "16px",
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="coord-pw-modal-title"
-          onClick={() => setPwOpen(false)}
-        >
-          <div
-            className="admin-card"
-            style={{ width: "100%", maxWidth: "440px", margin: 0, position: "relative" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setPwOpen(false)}
-              aria-label="Close password dialog"
-              style={{
-                position: "absolute",
-                top: "16px",
-                right: "16px",
-                background: "transparent",
-                border: "none",
-                color: "var(--muted)",
-                cursor: "pointer",
-              }}
-            >
-              <X size={18} />
-            </button>
-            <h2 id="coord-pw-modal-title" style={{ marginBottom: "4px" }}>Change Password</h2>
-            <p className="admin-card-sub" style={{ marginBottom: "16px" }}>
-              Update the password for <strong>{admin.adminId}</strong> ({admin.name}).
-            </p>
-            {pwError && (
-              <div className="admin-toast is-err" role="alert" style={{ marginBottom: "14px" }}>
-                <span>{pwError}</span>
-              </div>
-            )}
-            <form onSubmit={handleOwnPasswordChange} noValidate style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              <div className="admin-field">
-                <label htmlFor="coord-pw-current">Current Password</label>
-                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-                  <input
-                    id="coord-pw-current"
-                    type={pwShow ? "text" : "password"}
-                    autoComplete="current-password"
-                    value={pwForm.currentPassword}
-                    onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
-                    placeholder="Enter current password"
-                    style={{ paddingRight: "38px" }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setPwShow((v) => !v)}
-                    aria-label={pwShow ? "Hide passwords" : "Show passwords"}
-                    style={{
-                      position: "absolute",
-                      right: "8px",
-                      background: "transparent",
-                      border: 0,
-                      color: "var(--muted)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {pwShow ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-              </div>
-              <div className="admin-field">
-                <label htmlFor="coord-pw-new">New Password</label>
-                <input
-                  id="coord-pw-new"
-                  type={pwShow ? "text" : "password"}
-                  autoComplete="new-password"
-                  value={pwForm.newPassword}
-                  onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
-                  placeholder="At least 6 characters"
-                />
-              </div>
-              <div className="admin-field">
-                <label htmlFor="coord-pw-confirm">Confirm New Password</label>
-                <input
-                  id="coord-pw-confirm"
-                  type={pwShow ? "text" : "password"}
-                  autoComplete="new-password"
-                  value={pwForm.confirmPassword}
-                  onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
-                  placeholder="Re-enter new password"
-                />
-              </div>
-              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
-                <button type="button" className="admin-btn-ghost" onClick={() => setPwOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="admin-btn-primary" disabled={pwSaving}>
-                  <Save size={14} />
-                  <span>{pwSaving ? "Saving..." : "Update Password"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CoordinatorSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        admin={admin}
+        qrUrl={coordQrUrl}
+        trackLabel={trackLabel}
+        onUpdated={(next) => {
+          setCurrentAdmin(next);
+          notify("Coordinator profile updated.");
+        }}
+        onLogout={handleLogout}
+      />
     </div>
   );
 }

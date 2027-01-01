@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 :root {
+  --bg: #030303;
+  --surface: #0b111a;
+  --ink: #f5f7fa;
+  --mint: #14f1c9;
   --black: #030303;
   --navy: #071421;
   --blue: #009DFF;
@@ -3991,6 +3995,10 @@ section[id] {
    Crisp white / ice-blue surface palette with Sparkverse electric blue.
    ===================================================================== */
 html[data-theme="light"] {
+  --bg: #f4f8fc;
+  --surface: #ffffff;
+  --ink: #0b1a2a;
+  --mint: #0f766e;
   --black: #f4f8fc;
   --navy: #ffffff;
   --blue: #0066cc;
@@ -6740,6 +6748,53 @@ html[data-theme="light"] .settings-modal {
   background: #ffffff;
   padding: 3px;
   flex-shrink: 0;
+}
+
+.hub-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hub-side-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--hub-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hub-side-nav-btn:hover {
+  background: var(--hub-surface-2);
+  color: var(--hub-ink);
+}
+
+.hub-side-nav-btn.is-active {
+  background: color-mix(in srgb, var(--hub-accent) 12%, transparent);
+  color: var(--hub-ink);
+  font-weight: 600;
+}
+
+.hub-side-nav-btn.is-active svg {
+  color: var(--hub-accent);
+}
+
+.hub-side-actions {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hub-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .settings-empty {
