@@ -25,6 +25,7 @@ import EventTimeline from "@/components/EventTimeline";
 import HeroCanvasLoader from "@/components/HeroCanvasLoader";
 import MagneticLink from "@/components/MagneticLink";
 import ScrollDirector from "@/components/ScrollDirector";
+import StudentHub from "@/components/StudentHub";
 import TrackShowcase from "@/components/TrackShowcase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { LanyardTeam, type LanyardMember } from "@/components/ui/lanyard-team";
@@ -164,6 +165,27 @@ export default function HomeClient({
     avatar: m.avatar || undefined,
   }));
 
+  if (user) {
+    return (
+      <MotionConfig reducedMotion="never">
+        <StudentHub
+          user={user}
+          content={content}
+          onOpenProfile={() => openAuth("login")}
+          onLoggedOut={() => setUser(null)}
+        />
+        <AuthModal
+          open={authOpen}
+          initialMode={authMode}
+          onClose={() => setAuthOpen(false)}
+          user={user}
+          onAuthenticated={(profile) => setUser(profile)}
+          onLoggedOut={() => setUser(null)}
+        />
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="never">
       <main id="top">
@@ -203,19 +225,10 @@ export default function HomeClient({
               )}
               <button
                 type="button"
-                className={`nav-cta${user ? " nav-cta-profile" : ""}`}
+                className="nav-cta"
                 onClick={() => openAuth("register")}
               >
-                {user ? (
-                  <>
-                    <UserRound size={14} aria-hidden="true" />
-                    <span>{user.fullName.split(" ")[0]}</span>
-                  </>
-                ) : (
-                  <>
-                    Sign Up / Login <ArrowUpRight size={15} aria-hidden="true" />
-                  </>
-                )}
+                Sign Up / Login <ArrowUpRight size={15} aria-hidden="true" />
               </button>
             </div>
             <button
@@ -281,7 +294,7 @@ export default function HomeClient({
                     openAuth("register");
                   }}
                 >
-                  {user ? `${user.fullName.split(" ")[0]} — Profile` : "Sign Up / Login"}
+                  Sign Up / Login
                   <ArrowUpRight size={16} />
                 </button>
               </motion.nav>
@@ -385,57 +398,6 @@ export default function HomeClient({
             </div>
           </section>
 
-          {user && (
-            <section className="student-portal-strip" aria-label="Logged-in student portal">
-              <div className="content-width">
-                <SpotlightCard className="student-portal-card border-beam-card">
-                  <div className="student-portal-identity">
-                    <span className="student-portal-kicker">
-                      <ShieldCheck size={13} aria-hidden="true" />
-                      MEMBER PORTAL UNLOCKED
-                    </span>
-                    <h2>
-                      Welcome back, <span>{user.fullName.split(" ")[0]}.</span>
-                    </h2>
-                    <p>
-                      <strong>{user.memberId}</strong> · {user.department} · {user.yearOfStudy}
-                    </p>
-                  </div>
-
-                  <div className="student-portal-stats">
-                    <div className="student-portal-stat">
-                      <strong>{registeredTrackIds.length}</strong>
-                      <span>Registered Tracks</span>
-                    </div>
-                    <div className="student-portal-stat">
-                      <strong>{content.timeline.items.length}</strong>
-                      <span>Timeline Milestones</span>
-                    </div>
-                  </div>
-
-                  <div className="student-portal-actions">
-                    <a href="#tracks" className="student-portal-btn student-portal-btn-primary">
-                      <Compass size={14} aria-hidden="true" />
-                      <span>Hack Tracks</span>
-                    </a>
-                    <a href="#schedule" className="student-portal-btn">
-                      <CalendarDays size={14} aria-hidden="true" />
-                      <span>Hack Timeline</span>
-                    </a>
-                    <button
-                      type="button"
-                      className="student-portal-btn"
-                      onClick={() => openAuth("login")}
-                    >
-                      <QrCode size={14} aria-hidden="true" />
-                      <span>My QRs &amp; Profile</span>
-                    </button>
-                  </div>
-                </SpotlightCard>
-              </div>
-            </section>
-          )}
-
           <section className="about section-pad" id="about">
             <div className="content-width about-layout">
               <Reveal className="about-heading-wrap">
@@ -504,62 +466,7 @@ export default function HomeClient({
             <div className="about-orbit-mark" data-parallax aria-hidden="true" />
           </section>
 
-          {user ? (
-            <>
-              <TrackShowcase
-                tracksContent={content.tracks}
-                registeredTrackIds={registeredTrackIds}
-              />
-
-              <section className="experience-section section-pad" id="experiences">
-                <div className="content-width">
-                  <Reveal className="section-head experience-head">
-                    <div>
-                      <SectionLabel>{content.experiences.label}</SectionLabel>
-                      <h2 className="display-heading" data-story-reveal>
-                        {content.experiences.heading}<br /><span>{content.experiences.headingAccent}</span>
-                      </h2>
-                    </div>
-                    <p className="section-intro">{content.experiences.intro}</p>
-                  </Reveal>
-                  <div className="experience-grid">
-                    {content.experiences.items.map((item, index) => (
-                      <Reveal key={item.id} delay={(index % 4) * 0.05} className={`experience-card experience-${item.kind}`}>
-                        <SpotlightCard className="experience-spotlight">
-                          <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
-                            {item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt=""
-                                style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
-                              />
-                            ) : (
-                              <>
-                                <span className="exp-shape exp-shape-a" />
-                                <span className="exp-shape exp-shape-b" />
-                                <span className="exp-shape exp-shape-c" />
-                                <span className="exp-shape exp-shape-d" />
-                              </>
-                            )}
-                          </div>
-                          <div className="experience-info">
-                            <div>
-                              <h3>{item.title}</h3>
-                              <p>{item.copy}</p>
-                            </div>
-                            <ArrowUpRight className="experience-arrow" size={18} />
-                          </div>
-                        </SpotlightCard>
-                      </Reveal>
-                    ))}
-                  </div>
-                </div>
-              </section>
-
-              <EventTimeline timelineContent={content.timeline} />
-            </>
-          ) : (
-            <section className="member-lock-section section-dark section-pad" id="tracks" aria-labelledby="member-lock-heading">
+          <section className="member-lock-section section-dark section-pad" id="tracks" aria-labelledby="member-lock-heading">
               <span id="experiences" className="anchor-alias" aria-hidden="true" />
               <span id="schedule" className="anchor-alias" aria-hidden="true" />
               <div className="content-width">
@@ -569,10 +476,10 @@ export default function HomeClient({
                     <span>STUDENT MEMBER ACCESS</span>
                   </div>
                   <h2 id="member-lock-heading">
-                    Sign In to Unlock <span>Hack Tracks, Timelines &amp; Experiences.</span>
+                    Sign In to Unlock <span>Your Student Portal.</span>
                   </h2>
                   <p>
-                    Create your Sparkverse student profile or log in with your <strong>SV27</strong> ID (or email) to unlock all {content.tracks.items.length} innovation tracks, the full animated hack timeline &amp; schedule, instant track registration, and your live scannable QR passes.
+                    Create your Sparkverse student profile or log in with your <strong>SV27</strong> ID (or email) to open your dedicated portal with all {content.tracks.items.length} tracks, events, timeline &amp; deadlines, achievements, and your live track pass sidebar.
                   </p>
 
                   <div className="member-lock-preview-grid">
@@ -583,13 +490,13 @@ export default function HomeClient({
                     </div>
                     <div className="member-lock-tile">
                       <CalendarDays size={18} aria-hidden="true" />
-                      <strong>Hack Timeline &amp; Flow</strong>
-                      <span>Full milestone schedule, rounds, timings &amp; venue</span>
+                      <strong>Timeline &amp; Deadlines</strong>
+                      <span>Event dates, milestones, rounds &amp; venue details</span>
                     </div>
                     <div className="member-lock-tile">
                       <QrCode size={18} aria-hidden="true" />
-                      <strong>Personal &amp; Team QRs</strong>
-                      <span>Instant registration badges synced to your profile</span>
+                      <strong>Live Pass Sidebar</strong>
+                      <span>Register multiple tracks with one email &amp; view QRs instantly</span>
                     </div>
                   </div>
 
@@ -612,7 +519,6 @@ export default function HomeClient({
                 </SpotlightCard>
               </div>
             </section>
-          )}
 
           <section className="team-section section-pad" id="team">
             <div className="content-width">

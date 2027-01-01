@@ -6,21 +6,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import QRCode from "qrcode";
 import {
   AlertCircle,
-  ArrowRight,
   ArrowUpRight,
   Check,
   CheckCircle2,
-  Compass,
   Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   LogOut,
-  Pencil,
   QrCode,
-  Save,
-  ShieldCheck,
-  Sparkles,
   UserRound,
   X,
 } from "lucide-react";
@@ -51,7 +46,7 @@ export type UserProfile = {
 };
 
 type AuthMode = "register" | "login";
-type ProfileTab = "overview" | "edit";
+type SettingsTab = "profile" | "passes" | "security";
 
 const SIGNUP_YEARS = [
   "First year",
@@ -92,7 +87,7 @@ export default function AuthModal({
   initialMode?: AuthMode;
 }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [profileTab, setProfileTab] = useState<ProfileTab>("overview");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
   const [signup, setSignup] = useState(emptySignup);
   const [loginId, setLoginId] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -103,7 +98,6 @@ export default function AuthModal({
   const [showLoginPw, setShowLoginPw] = useState(false);
   const [showCurrentPw, setShowCurrentPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
-  const [justCreated, setJustCreated] = useState(false);
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [myRegs, setMyRegs] = useState<MyRegistrationItem[]>([]);
@@ -119,6 +113,7 @@ export default function AuthModal({
     collegeName: "",
     currentPassword: "",
     newPassword: "",
+    confirmPassword: "",
   });
 
   useEffect(() => {
@@ -133,6 +128,7 @@ export default function AuthModal({
       collegeName: user.collegeName || "",
       currentPassword: "",
       newPassword: "",
+      confirmPassword: "",
     });
   }, [user]);
 
@@ -159,7 +155,7 @@ export default function AuthModal({
                   width: 160,
                   margin: 1,
                   errorCorrectionLevel: "M",
-                  color: { dark: "#071421", light: "#ffffff" },
+                  color: { dark: "#0b1a2a", light: "#ffffff" },
                 },
               );
             } catch {
@@ -178,18 +174,10 @@ export default function AuthModal({
     };
   }, [open, user]);
 
-  const jumpToSection = (sectionId: string) => {
-    onClose();
-    setTimeout(() => {
-      const target = document.getElementById(sectionId);
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 120);
-  };
-
   useEffect(() => {
     if (!open) return;
     setMode(initialMode);
-    setProfileTab("overview");
+    setSettingsTab("profile");
     setError(null);
     setEditStatus(null);
     setFieldErrors({});
@@ -197,7 +185,6 @@ export default function AuthModal({
     setShowLoginPw(false);
     setShowCurrentPw(false);
     setShowNewPw(false);
-    setJustCreated(false);
     setCopiedId(false);
   }, [open, initialMode]);
 
@@ -229,7 +216,6 @@ export default function AuthModal({
     setFieldErrors({});
     setShowSignupPw(false);
     setShowLoginPw(false);
-    setJustCreated(false);
     if (next === "login" && !loginId && lastCreatedId) {
       setLoginId(lastCreatedId);
     }
@@ -239,13 +225,13 @@ export default function AuthModal({
     try {
       await navigator.clipboard.writeText(id);
       setCopiedId(true);
-      setTimeout(() => setCopiedId(false), 2000);
+      setTimeout(() => setCopiedId(false), 1800);
     } catch {
-      // Clipboard unavailable in restricted environments
+      // Clipboard unavailable
     }
   };
 
-  const handleProfileUpdate = async (event: FormEvent) => {
+  const handleProfileSave = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
     setEditStatus(null);
@@ -255,20 +241,76 @@ export default function AuthModal({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify(editForm),
+        body: JSON.stringify({
+          fullName: editForm.fullName,
+          email: editForm.email,
+          mobileNumber: editForm.mobileNumber,
+          department: editForm.department,
+          studentId: editForm.studentId,
+          yearOfStudy: editForm.yearOfStudy,
+          collegeName: editForm.collegeName,
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as { user?: UserProfile; error?: string };
       if (!response.ok || !data.user) {
-        setError(data.error || "Unable to update profile.");
+        setError(data.error || "Unable to save profile changes.");
         return;
       }
       onAuthenticated(data.user);
       window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: data.user }));
-      setEditForm((prev) => ({ ...prev, currentPassword: "", newPassword: "" }));
-      setEditStatus("Profile saved and synced to your Sparkverse pass.");
-      setProfileTab("overview");
+      setEditStatus("Changes saved.");
     } catch {
-      setError("Network error while updating profile. Please try again.");
+      setError("Network error while saving changes.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasswordSave = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setEditStatus(null);
+    if (!editForm.currentPassword) {
+      setError("Please enter your current password.");
+      return;
+    }
+    if (editForm.newPassword.length < 6) {
+      setError("New password must be at least 6 characters.");
+      return;
+    }
+    if (editForm.newPassword !== editForm.confirmPassword) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          fullName: editForm.fullName,
+          email: editForm.email,
+          mobileNumber: editForm.mobileNumber,
+          department: editForm.department,
+          studentId: editForm.studentId,
+          yearOfStudy: editForm.yearOfStudy,
+          collegeName: editForm.collegeName,
+          currentPassword: editForm.currentPassword,
+          newPassword: editForm.newPassword,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { user?: UserProfile; error?: string };
+      if (!response.ok || !data.user) {
+        setError(data.error || "Unable to update password.");
+        return;
+      }
+      onAuthenticated(data.user);
+      window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: data.user }));
+      setEditForm((p) => ({ ...p, currentPassword: "", newPassword: "", confirmPassword: "" }));
+      setEditStatus("Password updated successfully.");
+    } catch {
+      setError("Network error while updating password.");
     } finally {
       setSubmitting(false);
     }
@@ -302,8 +344,7 @@ export default function AuthModal({
 
       setSignup(emptySignup);
       setLastCreatedId(body.user.memberId);
-      setJustCreated(true);
-      setProfileTab("overview");
+      setSettingsTab("profile");
       try {
         localStorage.setItem("sparkverse-last-member-id", body.user.memberId);
       } catch {
@@ -311,6 +352,7 @@ export default function AuthModal({
       }
       onAuthenticated(body.user);
       window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: body.user }));
+      onClose();
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {
@@ -338,7 +380,6 @@ export default function AuthModal({
     }
 
     setSubmitting(true);
-
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
@@ -360,7 +401,6 @@ export default function AuthModal({
 
       setLoginId("");
       setLoginPassword("");
-      setJustCreated(false);
       try {
         localStorage.setItem("sparkverse-last-member-id", body.user.memberId);
       } catch {
@@ -368,7 +408,7 @@ export default function AuthModal({
       }
       onAuthenticated(body.user);
       window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: body.user }));
-      setProfileTab("overview");
+      onClose();
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {
@@ -381,7 +421,6 @@ export default function AuthModal({
     setSubmitting(true);
     try {
       await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-      setJustCreated(false);
       setEditStatus(null);
       onLoggedOut();
       window.dispatchEvent(new CustomEvent("sparkverse:auth-changed", { detail: null }));
@@ -397,17 +436,8 @@ export default function AuthModal({
       : loginId.trim().toUpperCase()
     : "SV27---";
 
-  const cardProps = user
-    ? {
-        name: user.fullName,
-        role: user.department || "Member Profile",
-        location: user.studentId ? `Roll: ${user.studentId}` : "Sparkverse Member",
-        idNumber: user.memberId || "SV27001",
-        validThru: user.yearOfStudy || "VERIFIED",
-        pillars: ["Profile", "Account", "Member"] as [string, string, string],
-        site: "sparkverse / account",
-      }
-    : mode === "register"
+  const cardProps =
+    mode === "register"
       ? {
           name: signup.fullName.trim() || "New Member",
           role: signup.department.trim() || "Create Profile",
@@ -436,636 +466,591 @@ export default function AuthModal({
           data-lenis-prevent
           role="dialog"
           aria-modal="true"
-          aria-label={user ? "Your Sparkverse profile" : "Create profile or log in"}
+          aria-label={user ? "Account settings" : "Create profile or log in"}
           onClick={onClose}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: 0.18 }}
         >
-          <div className="auth-layout" onClick={(event) => event.stopPropagation()}>
+          {user ? (
+            /* Clean, minimal 21st.dev Vercel/Linear-style Account Settings Dialog */
             <motion.div
-              className="auth-panel border-beam-card"
+              className="settings-modal"
               data-lenis-prevent
-              initial={{ opacity: 0, y: 18, scale: 0.97 }}
+              onClick={(event) => event.stopPropagation()}
+              initial={{ opacity: 0, y: 12, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.97 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              exit={{ opacity: 0, y: 8, scale: 0.985 }}
+              transition={{ duration: 0.18 }}
             >
-              <button
-                type="button"
-                className="auth-close"
-                aria-label="Close profile dialog"
-                onClick={onClose}
-              >
-                <X size={18} />
-              </button>
-
-              {user ? (
-                <div className="auth-profile">
-                  <div className="auth-profile-head">
-                    <span className="auth-avatar" aria-hidden="true">
-                      <span className="auth-avatar-initials">{getInitials(user.fullName)}</span>
-                    </span>
-                    <div className="auth-profile-id-meta">
-                      <span className="auth-kicker">
-                        <ShieldCheck size={12} aria-hidden="true" />
-                        {justCreated ? "PROFILE CREATED & VERIFIED" : "VERIFIED STUDENT PROFILE"}
-                      </span>
-                      <h2>{user.fullName}</h2>
-                      <p>{user.email}</p>
-                    </div>
-                  </div>
-
-                  {/* 21st.dev-style Bento KPI Strip */}
-                  <div className="auth-bento-grid">
-                    <div className="auth-bento-tile auth-bento-tile-id">
-                      <span>SPARKVERSE ID</span>
-                      <div className="auth-bento-id-row">
-                        <strong>{user.memberId}</strong>
-                        <button
-                          type="button"
-                          className="auth-copy-btn"
-                          onClick={() => handleCopyMemberId(user.memberId)}
-                        >
-                          {copiedId ? <Check size={13} /> : <Copy size={13} />}
-                          <span>{copiedId ? "Copied" : "Copy"}</span>
-                        </button>
-                      </div>
-                    </div>
-                    <div className="auth-bento-tile">
-                      <span>REGISTERED TASKS</span>
-                      <strong>{myRegs.length}</strong>
-                    </div>
-                    <div className="auth-bento-tile">
-                      <span>YEAR OF STUDY</span>
-                      <strong className="auth-bento-compact">{user.yearOfStudy || "—"}</strong>
-                    </div>
-                  </div>
-
-                  {/* Animated Profile View Switcher */}
-                  <div className="auth-tabs" role="tablist" aria-label="Profile views">
-                    {(
-                      [
-                        ["overview", "Overview & Passes", QrCode],
-                        ["edit", "Edit Profile & Password", Pencil],
-                      ] as const
-                    ).map(([id, label, Icon]) => {
-                      const active = profileTab === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          className={active ? "is-active" : ""}
-                          onClick={() => {
-                            setError(null);
-                            setProfileTab(id);
-                          }}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="profile-tab-pill"
-                              className="auth-tab-pill"
-                              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                            />
-                          )}
-                          <span className="auth-tab-label">
-                            <Icon size={13} aria-hidden="true" />
-                            {label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {editStatus && (
-                    <div className="auth-success" role="status">
-                      <CheckCircle2 size={16} aria-hidden="true" />
-                      <span>{editStatus}</span>
-                    </div>
-                  )}
-
-                  {error && profileTab === "edit" && (
-                    <div className="auth-error" role="alert">
-                      <AlertCircle size={16} aria-hidden="true" />
-                      <span>{error}</span>
-                    </div>
-                  )}
-
-                  <AnimatePresence mode="wait">
-                    {profileTab === "edit" ? (
-                      <motion.form
-                        key="profile-edit"
-                        className="auth-form"
-                        onSubmit={handleProfileUpdate}
-                        noValidate
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <div className="auth-readonly-note">
-                          <ShieldCheck size={14} aria-hidden="true" />
-                          <span>
-                            Sparkverse ID <strong>{user.memberId}</strong> is locked and cannot be changed.
-                          </span>
-                        </div>
-                        <div className="auth-grid-2">
-                          <label>
-                            Full Name
-                            <input
-                              type="text"
-                              required
-                              value={editForm.fullName}
-                              onChange={(e) => setEditForm((c) => ({ ...c, fullName: e.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Email Address
-                            <input
-                              type="email"
-                              required
-                              value={editForm.email}
-                              onChange={(e) => setEditForm((c) => ({ ...c, email: e.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Contact Number
-                            <input
-                              type="tel"
-                              required
-                              value={editForm.mobileNumber}
-                              onChange={(e) => setEditForm((c) => ({ ...c, mobileNumber: e.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Department
-                            <input
-                              type="text"
-                              required
-                              value={editForm.department}
-                              onChange={(e) => setEditForm((c) => ({ ...c, department: e.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Roll Number
-                            <input
-                              type="text"
-                              required
-                              value={editForm.studentId}
-                              onChange={(e) => setEditForm((c) => ({ ...c, studentId: e.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Year of Study
-                            <select
-                              required
-                              value={editForm.yearOfStudy}
-                              onChange={(e) => setEditForm((c) => ({ ...c, yearOfStudy: e.target.value }))}
-                            >
-                              {SIGNUP_YEARS.map((y) => (
-                                <option key={y} value={y}>{y}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Current Password
-                            <div className="auth-pw-wrap">
-                              <input
-                                type={showCurrentPw ? "text" : "password"}
-                                autoComplete="current-password"
-                                placeholder="Only if changing password"
-                                value={editForm.currentPassword}
-                                onChange={(e) => setEditForm((c) => ({ ...c, currentPassword: e.target.value }))}
-                              />
-                              <button
-                                type="button"
-                                className="auth-pw-toggle"
-                                aria-label={showCurrentPw ? "Hide password" : "Show password"}
-                                onClick={() => setShowCurrentPw((v) => !v)}
-                              >
-                                {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                              </button>
-                            </div>
-                          </label>
-                          <label>
-                            New Password
-                            <div className="auth-pw-wrap">
-                              <input
-                                type={showNewPw ? "text" : "password"}
-                                autoComplete="new-password"
-                                placeholder="At least 6 characters"
-                                value={editForm.newPassword}
-                                onChange={(e) => setEditForm((c) => ({ ...c, newPassword: e.target.value }))}
-                              />
-                              <button
-                                type="button"
-                                className="auth-pw-toggle"
-                                aria-label={showNewPw ? "Hide password" : "Show password"}
-                                onClick={() => setShowNewPw((v) => !v)}
-                              >
-                                {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                              </button>
-                            </div>
-                          </label>
-                        </div>
-                        <button type="submit" className="auth-btn-primary auth-submit" disabled={submitting}>
-                          {submitting ? <Loader2 size={15} className="auth-spin" /> : <Save size={15} />}
-                          <span>{submitting ? "Saving..." : "Save Profile & Password"}</span>
-                        </button>
-                      </motion.form>
-                    ) : (
-                      <motion.div
-                        key="profile-overview"
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <dl className="auth-profile-details">
-                          <div>
-                            <dt>Department</dt>
-                            <dd>{user.department}</dd>
-                          </div>
-                          <div>
-                            <dt>Roll Number</dt>
-                            <dd>{user.studentId}</dd>
-                          </div>
-                          <div>
-                            <dt>Contact Number</dt>
-                            <dd>{user.mobileNumber || "—"}</dd>
-                          </div>
-                          <div>
-                            <dt>Email Address</dt>
-                            <dd>{user.email}</dd>
-                          </div>
-                          {user.collegeName && (
-                            <div>
-                              <dt>College / Institution</dt>
-                              <dd>{user.collegeName}</dd>
-                            </div>
-                          )}
-                        </dl>
-
-                        <div className="auth-tasks-box">
-                          <div className="auth-tasks-head">
-                            <strong>Registered Events &amp; Task QRs ({myRegs.length})</strong>
-                            <Link
-                              href={`/pass/${encodeURIComponent(user.memberId)}`}
-                              className="auth-pass-link"
-                              onClick={onClose}
-                            >
-                              <span>Open Live Pass</span>
-                              <ArrowUpRight size={13} />
-                            </Link>
-                          </div>
-
-                          {myRegs.length === 0 ? (
-                            <p className="auth-tasks-empty">
-                              No track tasks registered yet. Choose your track below to register and generate your scannable task QR.
-                            </p>
-                          ) : (
-                            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                              {myRegs.map((reg) => (
-                                <div key={reg.registrationId} className="auth-task-card">
-                                  <div style={{ minWidth: 0 }}>
-                                    <strong className="auth-task-title">{reg.trackTitle}</strong>
-                                    <span className="auth-task-id">
-                                      {user.memberId} · {reg.registrationId}
-                                    </span>
-                                    <span className="auth-task-mode">
-                                      {reg.participationType === "team"
-                                        ? `Team (${reg.teamSize} members${reg.teamName ? ` · ${reg.teamName}` : ""})`
-                                        : "Individual (1 participant)"}
-                                    </span>
-                                    {reg.teamMembers && (
-                                      <span className="auth-task-mode">
-                                        Teammates: {reg.teamMembers}
-                                      </span>
-                                    )}
-                                    <Link
-                                      href={`/pass/${encodeURIComponent(reg.registrationId)}`}
-                                      className="auth-pass-link"
-                                      style={{ marginTop: "6px", display: "inline-flex" }}
-                                      onClick={onClose}
-                                    >
-                                      <span>View Scannable Pass</span>
-                                      <ArrowUpRight size={12} />
-                                    </Link>
-                                  </div>
-                                  {taskQrMap[reg.registrationId] && (
-                                    <img
-                                      src={taskQrMap[reg.registrationId]}
-                                      alt={`Task QR for ${reg.trackTitle}`}
-                                      className="auth-task-qr"
-                                    />
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  <div className="auth-quick-jumps">
-                    <button
-                      type="button"
-                      className="auth-btn-secondary"
-                      onClick={() => jumpToSection("about")}
-                    >
-                      <Sparkles size={14} />
-                      <span>Movement Behind Ideas</span>
-                      <ArrowRight size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="auth-btn-primary"
-                      onClick={() => jumpToSection("tracks")}
-                    >
-                      <Compass size={14} />
-                      <span>Choose Your Track</span>
-                      <ArrowRight size={14} />
-                    </button>
-                  </div>
-
-                  <div className="auth-profile-actions">
-                    <button
-                      type="button"
-                      className="auth-btn-secondary"
-                      onClick={handleLogout}
-                      disabled={submitting}
-                    >
-                      {submitting ? <Loader2 size={15} className="auth-spin" /> : <LogOut size={15} />}
-                      Log Out
-                    </button>
-                    <button type="button" className="auth-btn-primary" onClick={onClose}>
-                      Continue to Website
-                    </button>
+              <aside className="settings-rail">
+                <div className="settings-rail-user">
+                  <span className="settings-avatar">{getInitials(user.fullName)}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{user.fullName}</strong>
+                    <span>{user.memberId}</span>
                   </div>
                 </div>
-              ) : (
-                <div>
-                  <div className="auth-head">
-                    <span className="auth-kicker">
-                      <UserRound size={12} aria-hidden="true" />
-                      SPARKVERSE STUDENT PORTAL
-                    </span>
-                    <h2>{mode === "register" ? "Create Your Profile" : "Welcome Back"}</h2>
+
+                <nav className="settings-nav" aria-label="Account settings tabs">
+                  <button
+                    type="button"
+                    className={settingsTab === "profile" ? "is-active" : ""}
+                    onClick={() => {
+                      setError(null);
+                      setEditStatus(null);
+                      setSettingsTab("profile");
+                    }}
+                  >
+                    <UserRound size={15} aria-hidden="true" />
+                    <span>Profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={settingsTab === "passes" ? "is-active" : ""}
+                    onClick={() => {
+                      setError(null);
+                      setEditStatus(null);
+                      setSettingsTab("passes");
+                    }}
+                  >
+                    <QrCode size={15} aria-hidden="true" />
+                    <span>Passes &amp; QRs</span>
+                    <em className="settings-count">{myRegs.length}</em>
+                  </button>
+                  <button
+                    type="button"
+                    className={settingsTab === "security" ? "is-active" : ""}
+                    onClick={() => {
+                      setError(null);
+                      setEditStatus(null);
+                      setSettingsTab("security");
+                    }}
+                  >
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>Security</span>
+                  </button>
+                </nav>
+
+                <button
+                  type="button"
+                  className="settings-logout-rail"
+                  onClick={handleLogout}
+                  disabled={submitting}
+                >
+                  <LogOut size={14} aria-hidden="true" />
+                  <span>Log Out</span>
+                </button>
+              </aside>
+
+              <div className="settings-content">
+                <div className="settings-content-head">
+                  <div>
+                    <h2>
+                      {settingsTab === "profile"
+                        ? "Profile"
+                        : settingsTab === "passes"
+                          ? "Passes & QR Codes"
+                          : "Security"}
+                    </h2>
                     <p>
-                      {mode === "register"
-                        ? "Get your unique Sparkverse ID (starting with SV27001) and live QR pass."
-                        : "Sign in with your Sparkverse ID (e.g. SV27001) or registered email address."}
+                      {settingsTab === "profile"
+                        ? "Manage your student account details. Your Sparkverse ID is permanent."
+                        : settingsTab === "passes"
+                          ? "All active identity and track passes linked to your account."
+                          : "Update your account password or sign out from this device."}
                     </p>
                   </div>
-
-                  <div className="auth-tabs" role="tablist" aria-label="Account options">
-                    {(
-                      [
-                        ["register", "Create Profile"],
-                        ["login", "Log In"],
-                      ] as const
-                    ).map(([id, label]) => {
-                      const active = mode === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          className={active ? "is-active" : ""}
-                          onClick={() => switchMode(id)}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="auth-mode-pill"
-                              className="auth-tab-pill"
-                              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                            />
-                          )}
-                          <span className="auth-tab-label">{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {error && (
-                    <div className="auth-error" role="alert">
-                      <AlertCircle size={16} aria-hidden="true" />
-                      <span>{error}</span>
-                    </div>
-                  )}
-
-                  <AnimatePresence mode="wait">
-                    {mode === "register" ? (
-                      <motion.form
-                        key="form-register"
-                        className="auth-form"
-                        onSubmit={handleSignup}
-                        noValidate
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <div className="auth-grid-2">
-                          <label>
-                            Full Name
-                            <input
-                              type="text"
-                              autoComplete="name"
-                              required
-                              placeholder="Your full name"
-                              value={signup.fullName}
-                              onChange={(e) => setSignup((c) => ({ ...c, fullName: e.target.value }))}
-                            />
-                            {fieldErrors.fullName && <small className="auth-field-err">{fieldErrors.fullName}</small>}
-                          </label>
-                          <label>
-                            Email Address
-                            <input
-                              type="email"
-                              autoComplete="email"
-                              required
-                              placeholder="you@college.edu"
-                              value={signup.email}
-                              onChange={(e) => setSignup((c) => ({ ...c, email: e.target.value }))}
-                            />
-                            {fieldErrors.email && <small className="auth-field-err">{fieldErrors.email}</small>}
-                          </label>
-                          <label>
-                            Password
-                            <div className="auth-pw-wrap">
-                              <input
-                                type={showSignupPw ? "text" : "password"}
-                                autoComplete="new-password"
-                                required
-                                placeholder="At least 6 characters"
-                                value={signup.password}
-                                onChange={(e) => setSignup((c) => ({ ...c, password: e.target.value }))}
-                              />
-                              <button
-                                type="button"
-                                className="auth-pw-toggle"
-                                aria-label={showSignupPw ? "Hide password" : "Show password"}
-                                onClick={() => setShowSignupPw((v) => !v)}
-                              >
-                                {showSignupPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                              </button>
-                            </div>
-                            {fieldErrors.password && <small className="auth-field-err">{fieldErrors.password}</small>}
-                          </label>
-                          <label>
-                            Contact Number *
-                            <input
-                              type="tel"
-                              autoComplete="tel"
-                              required
-                              placeholder="10-digit mobile number"
-                              value={signup.mobileNumber}
-                              onChange={(e) => setSignup((c) => ({ ...c, mobileNumber: e.target.value }))}
-                            />
-                            {fieldErrors.mobileNumber && <small className="auth-field-err">{fieldErrors.mobileNumber}</small>}
-                          </label>
-                          <label>
-                            Department
-                            <input
-                              type="text"
-                              required
-                              placeholder="e.g. Computer Science"
-                              value={signup.department}
-                              onChange={(e) => setSignup((c) => ({ ...c, department: e.target.value }))}
-                            />
-                            {fieldErrors.department && <small className="auth-field-err">{fieldErrors.department}</small>}
-                          </label>
-                          <label>
-                            Roll Number
-                            <input
-                              type="text"
-                              required
-                              placeholder="Enter your roll number"
-                              value={signup.studentId}
-                              onChange={(e) => setSignup((c) => ({ ...c, studentId: e.target.value }))}
-                            />
-                            {fieldErrors.studentId && <small className="auth-field-err">{fieldErrors.studentId}</small>}
-                          </label>
-                          <label>
-                            Year of Study
-                            <select
-                              required
-                              value={signup.yearOfStudy}
-                              onChange={(e) => setSignup((c) => ({ ...c, yearOfStudy: e.target.value }))}
-                            >
-                              <option value="" disabled>Select year</option>
-                              {SIGNUP_YEARS.map((y) => (
-                                <option key={y} value={y}>{y}</option>
-                              ))}
-                            </select>
-                            {fieldErrors.yearOfStudy && <small className="auth-field-err">{fieldErrors.yearOfStudy}</small>}
-                          </label>
-                        </div>
-                        <button type="submit" className="auth-btn-primary auth-submit" disabled={submitting}>
-                          {submitting ? <Loader2 size={16} className="auth-spin" /> : null}
-                          {submitting ? "Creating Profile..." : "Create Profile"}
-                        </button>
-                        <p className="auth-switch-hint">
-                          Already have a Sparkverse ID?{" "}
-                          <button type="button" onClick={() => switchMode("login")}>
-                            Log In
-                          </button>
-                        </p>
-                      </motion.form>
-                    ) : (
-                      <motion.form
-                        key="form-login"
-                        className="auth-form"
-                        onSubmit={handleLogin}
-                        noValidate
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <label>
-                          Sparkverse ID or Email
-                          <input
-                            type="text"
-                            autoComplete="username"
-                            required
-                            placeholder="SV27001 or you@college.edu"
-                            value={loginId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setLoginId(val.includes("@") ? val : val.toUpperCase());
-                            }}
-                          />
-                          {fieldErrors.memberId && <small className="auth-field-err">{fieldErrors.memberId}</small>}
-                        </label>
-                        <label>
-                          Password
-                          <div className="auth-pw-wrap">
-                            <input
-                              type={showLoginPw ? "text" : "password"}
-                              autoComplete="current-password"
-                              required
-                              placeholder="Enter your password"
-                              value={loginPassword}
-                              onChange={(e) => setLoginPassword(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="auth-pw-toggle"
-                              aria-label={showLoginPw ? "Hide password" : "Show password"}
-                              onClick={() => setShowLoginPw((v) => !v)}
-                            >
-                              {showLoginPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                            </button>
-                          </div>
-                          {fieldErrors.password && <small className="auth-field-err">{fieldErrors.password}</small>}
-                        </label>
-                        <button type="submit" className="auth-btn-primary auth-submit" disabled={submitting}>
-                          {submitting ? <Loader2 size={16} className="auth-spin" /> : null}
-                          {submitting ? "Logging In..." : "Log In"}
-                        </button>
-                        <p className="auth-switch-hint">
-                          New to Sparkverse?{" "}
-                          <button type="button" onClick={() => switchMode("register")}>
-                            Create a profile
-                          </button>
-                        </p>
-                      </motion.form>
-                    )}
-                  </AnimatePresence>
+                  <button
+                    type="button"
+                    className="settings-close"
+                    aria-label="Close account settings"
+                    onClick={onClose}
+                  >
+                    <X size={17} />
+                  </button>
                 </div>
-              )}
-            </motion.div>
 
-            <div className="auth-lanyard-slot">
-              <IDCardLanyard
-                inline
-                name={cardProps.name}
-                role={cardProps.role}
-                brand="SPARKVERSE"
-                brandTagline="Spark Innovation Centre"
-                pillars={cardProps.pillars}
-                location={cardProps.location}
-                idNumber={cardProps.idNumber}
-                qrValue={
-                  user
-                    ? `${typeof window !== "undefined" ? window.location.origin : ""}/pass/${encodeURIComponent(user.memberId)}`
-                    : `SPARKVERSE:PREVIEW:${cardProps.name}:${cardProps.idNumber}`
-                }
-                validThru={cardProps.validThru}
-                site={cardProps.site}
-                anchorX="50%"
-                anchorY={6}
-                zIndex={10}
-              />
+                {editStatus && (
+                  <div className="settings-alert is-ok" role="status">
+                    <CheckCircle2 size={15} aria-hidden="true" />
+                    <span>{editStatus}</span>
+                  </div>
+                )}
+                {error && (
+                  <div className="settings-alert is-err" role="alert">
+                    <AlertCircle size={15} aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                {settingsTab === "profile" && (
+                  <form className="settings-form" onSubmit={handleProfileSave} noValidate>
+                    <div className="settings-id-row">
+                      <div>
+                        <span className="settings-label">Sparkverse ID</span>
+                        <div className="settings-id-val">{user.memberId}</div>
+                        <small>Permanent identifier used for login and event check-in.</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="settings-btn-outline"
+                        onClick={() => handleCopyMemberId(user.memberId)}
+                      >
+                        {copiedId ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedId ? "Copied" : "Copy ID"}</span>
+                      </button>
+                    </div>
+
+                    <div className="settings-grid">
+                      <label className="settings-field">
+                        <span>Full Name</span>
+                        <input
+                          type="text"
+                          value={editForm.fullName}
+                          onChange={(e) => setEditForm((c) => ({ ...c, fullName: e.target.value }))}
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <span>Email Address</span>
+                        <input
+                          type="email"
+                          value={editForm.email}
+                          onChange={(e) => setEditForm((c) => ({ ...c, email: e.target.value }))}
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <span>Contact Number</span>
+                        <input
+                          type="tel"
+                          value={editForm.mobileNumber}
+                          onChange={(e) => setEditForm((c) => ({ ...c, mobileNumber: e.target.value }))}
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <span>Department</span>
+                        <input
+                          type="text"
+                          value={editForm.department}
+                          onChange={(e) => setEditForm((c) => ({ ...c, department: e.target.value }))}
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <span>Roll Number</span>
+                        <input
+                          type="text"
+                          value={editForm.studentId}
+                          onChange={(e) => setEditForm((c) => ({ ...c, studentId: e.target.value }))}
+                        />
+                      </label>
+                      <label className="settings-field">
+                        <span>Year of Study</span>
+                        <select
+                          value={editForm.yearOfStudy}
+                          onChange={(e) => setEditForm((c) => ({ ...c, yearOfStudy: e.target.value }))}
+                        >
+                          {SIGNUP_YEARS.map((y) => (
+                            <option key={y} value={y}>{y}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="settings-footer">
+                      <button type="button" className="settings-btn-outline" onClick={onClose}>
+                        Cancel
+                      </button>
+                      <button type="submit" className="settings-btn-primary" disabled={submitting}>
+                        {submitting ? <Loader2 size={14} className="auth-spin" /> : null}
+                        <span>{submitting ? "Saving..." : "Save Changes"}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {settingsTab === "passes" && (
+                  <div className="settings-passes">
+                    <div className="settings-pass-row">
+                      <div>
+                        <span className="settings-pass-tag">IDENTITY PASS</span>
+                        <strong>{user.memberId}</strong>
+                        <small>{user.fullName} · {user.department}</small>
+                      </div>
+                      <Link
+                        href={`/pass/${encodeURIComponent(user.memberId)}`}
+                        className="settings-btn-outline"
+                        onClick={onClose}
+                      >
+                        <span>Open Pass</span>
+                        <ArrowUpRight size={13} />
+                      </Link>
+                    </div>
+
+                    {myRegs.length === 0 ? (
+                      <div className="settings-empty">
+                        No track passes yet. Register for any track from your portal to generate QR passes.
+                      </div>
+                    ) : (
+                      myRegs.map((reg) => (
+                        <div key={reg.registrationId} className="settings-pass-row">
+                          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                            {taskQrMap[reg.registrationId] && (
+                              <img
+                                src={taskQrMap[reg.registrationId]}
+                                alt={`QR for ${reg.trackTitle}`}
+                                className="settings-qr"
+                              />
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <span className="settings-pass-tag">
+                                {reg.participationType === "team" ? `TEAM (${reg.teamSize})` : "INDIVIDUAL"}
+                              </span>
+                              <strong>{reg.trackTitle}</strong>
+                              <small>
+                                {reg.registrationId}
+                                {reg.teamName ? ` · Team: ${reg.teamName}` : ""}
+                              </small>
+                            </div>
+                          </div>
+                          <Link
+                            href={`/pass/${encodeURIComponent(reg.registrationId)}`}
+                            className="settings-btn-outline"
+                            onClick={onClose}
+                          >
+                            <span>View Pass</span>
+                            <ArrowUpRight size={13} />
+                          </Link>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {settingsTab === "security" && (
+                  <form className="settings-form" onSubmit={handlePasswordSave} noValidate>
+                    <label className="settings-field">
+                      <span>Current Password</span>
+                      <div className="auth-pw-wrap">
+                        <input
+                          type={showCurrentPw ? "text" : "password"}
+                          autoComplete="current-password"
+                          placeholder="Enter current password"
+                          value={editForm.currentPassword}
+                          onChange={(e) => setEditForm((c) => ({ ...c, currentPassword: e.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          className="auth-pw-toggle"
+                          aria-label={showCurrentPw ? "Hide password" : "Show password"}
+                          onClick={() => setShowCurrentPw((v) => !v)}
+                        >
+                          {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    </label>
+
+                    <div className="settings-grid">
+                      <label className="settings-field">
+                        <span>New Password</span>
+                        <div className="auth-pw-wrap">
+                          <input
+                            type={showNewPw ? "text" : "password"}
+                            autoComplete="new-password"
+                            placeholder="At least 6 characters"
+                            value={editForm.newPassword}
+                            onChange={(e) => setEditForm((c) => ({ ...c, newPassword: e.target.value }))}
+                          />
+                          <button
+                            type="button"
+                            className="auth-pw-toggle"
+                            aria-label={showNewPw ? "Hide password" : "Show password"}
+                            onClick={() => setShowNewPw((v) => !v)}
+                          >
+                            {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                      </label>
+                      <label className="settings-field">
+                        <span>Confirm New Password</span>
+                        <input
+                          type={showNewPw ? "text" : "password"}
+                          autoComplete="new-password"
+                          placeholder="Re-enter new password"
+                          value={editForm.confirmPassword}
+                          onChange={(e) => setEditForm((c) => ({ ...c, confirmPassword: e.target.value }))}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="settings-footer">
+                      <button
+                        type="button"
+                        className="settings-btn-outline"
+                        onClick={handleLogout}
+                        disabled={submitting}
+                      >
+                        <LogOut size={14} aria-hidden="true" />
+                        <span>Log Out</span>
+                      </button>
+                      <button type="submit" className="settings-btn-primary" disabled={submitting}>
+                        {submitting ? <Loader2 size={14} className="auth-spin" /> : null}
+                        <span>{submitting ? "Updating..." : "Update Password"}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </motion.div>
+          ) : (
+            /* Logged-out Sign Up / Log In with live ID card lanyard */
+            <div className="auth-layout" onClick={(event) => event.stopPropagation()}>
+              <motion.div
+                className="auth-panel"
+                data-lenis-prevent
+                initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.98 }}
+                transition={{ duration: 0.2 }}
+              >
+                <button
+                  type="button"
+                  className="auth-close"
+                  aria-label="Close sign in dialog"
+                  onClick={onClose}
+                >
+                  <X size={18} />
+                </button>
+
+                <div className="auth-head">
+                  <span className="auth-kicker">SPARKVERSE ACCOUNT</span>
+                  <h2>{mode === "register" ? "Create Student Profile" : "Sign In"}</h2>
+                  <p>
+                    {mode === "register"
+                      ? "Create your account to receive your Sparkverse ID (starting with SV27001)."
+                      : "Enter your Sparkverse ID (e.g. SV27001) or registered email address."}
+                  </p>
+                </div>
+
+                <div className="auth-tabs" role="tablist" aria-label="Account options">
+                  {(
+                    [
+                      ["register", "Create Profile"],
+                      ["login", "Log In"],
+                    ] as const
+                  ).map(([id, label]) => {
+                    const active = mode === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={active ? "is-active" : ""}
+                        onClick={() => switchMode(id)}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="auth-mode-pill"
+                            className="auth-tab-pill"
+                            transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                          />
+                        )}
+                        <span className="auth-tab-label">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {error && (
+                  <div className="auth-error" role="alert">
+                    <AlertCircle size={16} aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                {mode === "register" ? (
+                  <form className="auth-form" onSubmit={handleSignup} noValidate>
+                    <div className="auth-grid-2">
+                      <label>
+                        Full Name
+                        <input
+                          type="text"
+                          autoComplete="name"
+                          required
+                          placeholder="Your full name"
+                          value={signup.fullName}
+                          onChange={(e) => setSignup((c) => ({ ...c, fullName: e.target.value }))}
+                        />
+                        {fieldErrors.fullName && <small className="auth-field-err">{fieldErrors.fullName}</small>}
+                      </label>
+                      <label>
+                        Email Address
+                        <input
+                          type="email"
+                          autoComplete="email"
+                          required
+                          placeholder="you@college.edu"
+                          value={signup.email}
+                          onChange={(e) => setSignup((c) => ({ ...c, email: e.target.value }))}
+                        />
+                        {fieldErrors.email && <small className="auth-field-err">{fieldErrors.email}</small>}
+                      </label>
+                      <label>
+                        Password
+                        <div className="auth-pw-wrap">
+                          <input
+                            type={showSignupPw ? "text" : "password"}
+                            autoComplete="new-password"
+                            required
+                            placeholder="At least 6 characters"
+                            value={signup.password}
+                            onChange={(e) => setSignup((c) => ({ ...c, password: e.target.value }))}
+                          />
+                          <button
+                            type="button"
+                            className="auth-pw-toggle"
+                            aria-label={showSignupPw ? "Hide password" : "Show password"}
+                            onClick={() => setShowSignupPw((v) => !v)}
+                          >
+                            {showSignupPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        {fieldErrors.password && <small className="auth-field-err">{fieldErrors.password}</small>}
+                      </label>
+                      <label>
+                        Contact Number *
+                        <input
+                          type="tel"
+                          autoComplete="tel"
+                          required
+                          placeholder="10-digit mobile number"
+                          value={signup.mobileNumber}
+                          onChange={(e) => setSignup((c) => ({ ...c, mobileNumber: e.target.value }))}
+                        />
+                        {fieldErrors.mobileNumber && <small className="auth-field-err">{fieldErrors.mobileNumber}</small>}
+                      </label>
+                      <label>
+                        Department
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Computer Science"
+                          value={signup.department}
+                          onChange={(e) => setSignup((c) => ({ ...c, department: e.target.value }))}
+                        />
+                        {fieldErrors.department && <small className="auth-field-err">{fieldErrors.department}</small>}
+                      </label>
+                      <label>
+                        Roll Number
+                        <input
+                          type="text"
+                          required
+                          placeholder="Enter your roll number"
+                          value={signup.studentId}
+                          onChange={(e) => setSignup((c) => ({ ...c, studentId: e.target.value }))}
+                        />
+                        {fieldErrors.studentId && <small className="auth-field-err">{fieldErrors.studentId}</small>}
+                      </label>
+                      <label>
+                        Year of Study
+                        <select
+                          required
+                          value={signup.yearOfStudy}
+                          onChange={(e) => setSignup((c) => ({ ...c, yearOfStudy: e.target.value }))}
+                        >
+                          <option value="" disabled>Select year</option>
+                          {SIGNUP_YEARS.map((y) => (
+                            <option key={y} value={y}>{y}</option>
+                          ))}
+                        </select>
+                        {fieldErrors.yearOfStudy && <small className="auth-field-err">{fieldErrors.yearOfStudy}</small>}
+                      </label>
+                    </div>
+                    <button type="submit" className="auth-btn-primary auth-submit" disabled={submitting}>
+                      {submitting ? <Loader2 size={16} className="auth-spin" /> : null}
+                      {submitting ? "Creating Profile..." : "Create Profile"}
+                    </button>
+                    <p className="auth-switch-hint">
+                      Already have an account?{" "}
+                      <button type="button" onClick={() => switchMode("login")}>
+                        Log In
+                      </button>
+                    </p>
+                  </form>
+                ) : (
+                  <form className="auth-form" onSubmit={handleLogin} noValidate>
+                    <label>
+                      Sparkverse ID or Email
+                      <input
+                        type="text"
+                        autoComplete="username"
+                        required
+                        placeholder="SV27001 or you@college.edu"
+                        value={loginId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLoginId(val.includes("@") ? val : val.toUpperCase());
+                        }}
+                      />
+                      {fieldErrors.memberId && <small className="auth-field-err">{fieldErrors.memberId}</small>}
+                    </label>
+                    <label>
+                      Password
+                      <div className="auth-pw-wrap">
+                        <input
+                          type={showLoginPw ? "text" : "password"}
+                          autoComplete="current-password"
+                          required
+                          placeholder="Enter your password"
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="auth-pw-toggle"
+                          aria-label={showLoginPw ? "Hide password" : "Show password"}
+                          onClick={() => setShowLoginPw((v) => !v)}
+                        >
+                          {showLoginPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                      {fieldErrors.password && <small className="auth-field-err">{fieldErrors.password}</small>}
+                    </label>
+                    <button type="submit" className="auth-btn-primary auth-submit" disabled={submitting}>
+                      {submitting ? <Loader2 size={16} className="auth-spin" /> : null}
+                      {submitting ? "Logging In..." : "Log In"}
+                    </button>
+                    <p className="auth-switch-hint">
+                      New to Sparkverse?{" "}
+                      <button type="button" onClick={() => switchMode("register")}>
+                        Create a profile
+                      </button>
+                    </p>
+                  </form>
+                )}
+              </motion.div>
+
+              <div className="auth-lanyard-slot">
+                <IDCardLanyard
+                  inline
+                  name={cardProps.name}
+                  role={cardProps.role}
+                  brand="SPARKVERSE"
+                  brandTagline="Spark Innovation Centre"
+                  pillars={cardProps.pillars}
+                  location={cardProps.location}
+                  idNumber={cardProps.idNumber}
+                  qrValue={`SPARKVERSE:PREVIEW:${cardProps.name}:${cardProps.idNumber}`}
+                  validThru={cardProps.validThru}
+                  site={cardProps.site}
+                  anchorX="50%"
+                  anchorY={6}
+                  zIndex={10}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

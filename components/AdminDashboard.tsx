@@ -6,7 +6,10 @@ import {
   CheckCircle2,
   ClipboardList,
   ExternalLink,
+  Eye,
+  EyeOff,
   ImagePlus,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Pencil,
@@ -19,6 +22,7 @@ import {
   Upload,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import AttendanceScannerPanel from "@/components/AttendanceScannerPanel";
 import EventRegistrationsPanel from "@/components/EventRegistrationsPanel";
@@ -130,6 +134,49 @@ export default function AdminDashboard({
   });
   const [status, setStatus] = useState<{ text: string; isError: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [pwShow, setPwShow] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const handleOwnPasswordChange = async (event: FormEvent) => {
+    event.preventDefault();
+    setPwError("");
+    if (!pwForm.currentPassword) {
+      setPwError("Please enter your current password.");
+      return;
+    }
+    if (pwForm.newPassword.length < 6) {
+      setPwError("New password must be at least 6 characters.");
+      return;
+    }
+    if (pwForm.newPassword !== pwForm.confirmPassword) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await fetch("/api/admin/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(pwForm),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string; ok?: boolean };
+      if (!res.ok || !json.ok) {
+        setPwError(json.error || "Unable to change password.");
+        return;
+      }
+      setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setPwOpen(false);
+      notify("Your coordinator password has been updated.");
+    } catch {
+      setPwError("Network error while changing password.");
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -365,6 +412,18 @@ export default function AdminDashboard({
               Signed in as <strong style={{ color: "var(--ink)" }}>{admin.name}</strong> ({admin.adminId})
             </span>
             <ThemeToggle />
+            <button
+              type="button"
+              className="admin-btn-ghost"
+              onClick={() => {
+                setPwError("");
+                setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                setPwOpen(true);
+              }}
+            >
+              <KeyRound size={14} />
+              <span>Password</span>
+            </button>
             <Link href="/" target="_blank" className="admin-btn-ghost">
               <span>View Live Site</span>
               <ExternalLink size={14} />
@@ -1982,6 +2041,118 @@ export default function AdminDashboard({
           </div>
         )}
       </main>
+
+      {pwOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 80,
+            background: "rgba(0, 0, 0, 0.7)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="coord-pw-modal-title"
+          onClick={() => setPwOpen(false)}
+        >
+          <div
+            className="admin-card"
+            style={{ width: "100%", maxWidth: "440px", margin: 0, position: "relative" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPwOpen(false)}
+              aria-label="Close password dialog"
+              style={{
+                position: "absolute",
+                top: "16px",
+                right: "16px",
+                background: "transparent",
+                border: "none",
+                color: "var(--muted)",
+                cursor: "pointer",
+              }}
+            >
+              <X size={18} />
+            </button>
+            <h2 id="coord-pw-modal-title" style={{ marginBottom: "4px" }}>Change Password</h2>
+            <p className="admin-card-sub" style={{ marginBottom: "16px" }}>
+              Update the password for <strong>{admin.adminId}</strong> ({admin.name}).
+            </p>
+            {pwError && (
+              <div className="admin-toast is-err" role="alert" style={{ marginBottom: "14px" }}>
+                <span>{pwError}</span>
+              </div>
+            )}
+            <form onSubmit={handleOwnPasswordChange} noValidate style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div className="admin-field">
+                <label htmlFor="coord-pw-current">Current Password</label>
+                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                  <input
+                    id="coord-pw-current"
+                    type={pwShow ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={pwForm.currentPassword}
+                    onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                    placeholder="Enter current password"
+                    style={{ paddingRight: "38px" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPwShow((v) => !v)}
+                    aria-label={pwShow ? "Hide passwords" : "Show passwords"}
+                    style={{
+                      position: "absolute",
+                      right: "8px",
+                      background: "transparent",
+                      border: 0,
+                      color: "var(--muted)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {pwShow ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+              <div className="admin-field">
+                <label htmlFor="coord-pw-new">New Password</label>
+                <input
+                  id="coord-pw-new"
+                  type={pwShow ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={pwForm.newPassword}
+                  onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
+                  placeholder="At least 6 characters"
+                />
+              </div>
+              <div className="admin-field">
+                <label htmlFor="coord-pw-confirm">Confirm New Password</label>
+                <input
+                  id="coord-pw-confirm"
+                  type={pwShow ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={pwForm.confirmPassword}
+                  onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                  placeholder="Re-enter new password"
+                />
+              </div>
+              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
+                <button type="button" className="admin-btn-ghost" onClick={() => setPwOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="admin-btn-primary" disabled={pwSaving}>
+                  <Save size={14} />
+                  <span>{pwSaving ? "Saving..." : "Update Password"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

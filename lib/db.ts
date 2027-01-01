@@ -5,7 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { NormalizedRegistration } from "./registration-validation";
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const globalForDb = globalThis as unknown as {
   __sparkverseDb?: DatabaseSync;
@@ -67,11 +67,12 @@ function initDatabase(): DatabaseSync {
       student_id_key TEXT NOT NULL,
       college_key TEXT NOT NULL,
       email TEXT NOT NULL,
-      email_key TEXT NOT NULL UNIQUE,
+      email_key TEXT NOT NULL,
       mobile_number TEXT NOT NULL,
       track_id TEXT NOT NULL,
       track_title TEXT NOT NULL,
       participation_type TEXT NOT NULL CHECK(participation_type IN ('individual', 'team')),
+      team_size INTEGER NOT NULL DEFAULT 1,
       team_name TEXT,
       team_members TEXT,
       previous_experience TEXT,
@@ -81,7 +82,8 @@ function initDatabase(): DatabaseSync {
       accepted_terms INTEGER NOT NULL CHECK(accepted_terms = 1),
       declaration_accurate INTEGER NOT NULL CHECK(declaration_accurate = 1),
       created_at TEXT NOT NULL,
-      UNIQUE(college_key, student_id_key)
+      UNIQUE(email_key, track_id),
+      UNIQUE(college_key, student_id_key, track_id)
     );
     CREATE INDEX IF NOT EXISTS idx_registrations_track ON registrations(track_id);
 
@@ -213,6 +215,69 @@ function initDatabase(): DatabaseSync {
   const regCols = db.prepare("PRAGMA table_info(registrations)").all() as Array<{ name: string }>;
   if (!regCols.some((c) => c.name === "team_size")) {
     db.exec("ALTER TABLE registrations ADD COLUMN team_size INTEGER NOT NULL DEFAULT 1;");
+  }
+
+  // Safe migration: allow registering for multiple tracks with the same email / roll number
+  const regTableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'registrations' LIMIT 1")
+    .get() as { sql?: string } | undefined;
+  const regSql = (regTableRow?.sql ?? "").replace(/\s+/g, " ").toLowerCase();
+  if (regSql && !regSql.includes("unique(email_key, track_id)") && !regSql.includes("unique (email_key, track_id)")) {
+    db.exec("BEGIN;");
+    try {
+      db.exec(`
+        CREATE TABLE registrations_v4 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          registration_id TEXT NOT NULL UNIQUE,
+          full_name TEXT NOT NULL,
+          college_name TEXT NOT NULL,
+          department TEXT NOT NULL,
+          year_of_study TEXT NOT NULL,
+          student_id TEXT NOT NULL,
+          student_id_key TEXT NOT NULL,
+          college_key TEXT NOT NULL,
+          email TEXT NOT NULL,
+          email_key TEXT NOT NULL,
+          mobile_number TEXT NOT NULL,
+          track_id TEXT NOT NULL,
+          track_title TEXT NOT NULL,
+          participation_type TEXT NOT NULL CHECK(participation_type IN ('individual', 'team')),
+          team_size INTEGER NOT NULL DEFAULT 1,
+          team_name TEXT,
+          team_members TEXT,
+          previous_experience TEXT,
+          relevant_skills TEXT NOT NULL,
+          motivation TEXT NOT NULL,
+          additional_info TEXT,
+          accepted_terms INTEGER NOT NULL CHECK(accepted_terms = 1),
+          declaration_accurate INTEGER NOT NULL CHECK(declaration_accurate = 1),
+          created_at TEXT NOT NULL,
+          UNIQUE(email_key, track_id),
+          UNIQUE(college_key, student_id_key, track_id)
+        );
+        INSERT OR IGNORE INTO registrations_v4 (
+          id, registration_id, full_name, college_name, department, year_of_study,
+          student_id, student_id_key, college_key, email, email_key, mobile_number,
+          track_id, track_title, participation_type, team_size, team_name, team_members,
+          previous_experience, relevant_skills, motivation, additional_info,
+          accepted_terms, declaration_accurate, created_at
+        )
+        SELECT
+          id, registration_id, full_name, college_name, department, year_of_study,
+          student_id, student_id_key, college_key, email, email_key, mobile_number,
+          track_id, track_title, participation_type, COALESCE(team_size, 1), team_name, team_members,
+          previous_experience, relevant_skills, motivation, additional_info,
+          accepted_terms, declaration_accurate, created_at
+        FROM registrations;
+        DROP TABLE registrations;
+        ALTER TABLE registrations_v4 RENAME TO registrations;
+        CREATE INDEX IF NOT EXISTS idx_registrations_track ON registrations(track_id);
+      `);
+      db.exec("COMMIT;");
+    } catch (migrationErr) {
+      db.exec("ROLLBACK;");
+      console.error("registrations_v4 migration failed:", migrationErr);
+    }
   }
 
   // Safe migration for any existing users table created before member_id existed
@@ -359,26 +424,26 @@ export function createRegistration(data: NormalizedRegistration): StoredRegistra
   const db = initDatabase();
 
   const existingByEmail = db
-    .prepare("SELECT registration_id FROM registrations WHERE email_key = ? LIMIT 1")
-    .get(data.emailKey) as { registration_id: string } | undefined;
+    .prepare("SELECT registration_id FROM registrations WHERE email_key = ? AND track_id = ? LIMIT 1")
+    .get(data.emailKey, data.trackId) as { registration_id: string } | undefined;
 
   if (existingByEmail) {
     throw new DuplicateRegistrationError(
       "email",
-      "A registration with this email address already exists.",
+      `You are already registered for ${data.trackTitle} with this email address.`,
     );
   }
 
   const existingByStudent = db
     .prepare(
-      "SELECT registration_id FROM registrations WHERE college_key = ? AND student_id_key = ? LIMIT 1",
+      "SELECT registration_id FROM registrations WHERE college_key = ? AND student_id_key = ? AND track_id = ? LIMIT 1",
     )
-    .get(data.collegeKey, data.studentIdKey) as { registration_id: string } | undefined;
+    .get(data.collegeKey, data.studentIdKey, data.trackId) as { registration_id: string } | undefined;
 
   if (existingByStudent) {
     throw new DuplicateRegistrationError(
       "studentId",
-      "A registration with this roll number / student ID for this college already exists.",
+      `This roll number / student ID is already registered for ${data.trackTitle}.`,
     );
   }
 
@@ -457,16 +522,22 @@ export function createRegistration(data: NormalizedRegistration): StoredRegistra
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("UNIQUE constraint failed: registrations.email_key")) {
+      if (
+        message.includes("UNIQUE constraint failed: registrations.email_key, registrations.track_id") ||
+        message.includes("UNIQUE constraint failed: registrations.email_key")
+      ) {
         throw new DuplicateRegistrationError(
           "email",
-          "A registration with this email address already exists.",
+          `You are already registered for ${data.trackTitle} with this email address.`,
         );
       }
-      if (message.includes("UNIQUE constraint failed: registrations.college_key, registrations.student_id_key")) {
+      if (
+        message.includes("UNIQUE constraint failed: registrations.college_key, registrations.student_id_key, registrations.track_id") ||
+        message.includes("UNIQUE constraint failed: registrations.college_key, registrations.student_id_key")
+      ) {
         throw new DuplicateRegistrationError(
           "studentId",
-          "A registration with this roll number / student ID for this college already exists.",
+          `This roll number / student ID is already registered for ${data.trackTitle}.`,
         );
       }
       if (message.includes("UNIQUE constraint failed: registrations.registration_id") && attempt < 4) {
@@ -1067,6 +1138,54 @@ export function listAdminAccounts(): PublicAdmin[] {
     assignedTrackId: row.assigned_track_id || "all",
     createdAt: row.created_at,
   }));
+}
+
+export function changeAdminPassword(
+  adminId: string,
+  currentPassword: string,
+  newPassword: string,
+): PublicAdmin {
+  const db = initDatabase();
+  const row = db
+    .prepare(
+      `SELECT admin_id, name, role, email, assigned_track_id, password_hash, created_at
+       FROM admins WHERE UPPER(admin_id) = UPPER(?) LIMIT 1`,
+    )
+    .get(adminId.trim()) as
+    | {
+        admin_id: string;
+        name: string;
+        role: string;
+        email: string;
+        assigned_track_id: string;
+        password_hash: string;
+        created_at: string;
+      }
+    | undefined;
+
+  if (!row) {
+    throw new Error("Coordinator account not found in database.");
+  }
+  if (!verifyPassword(currentPassword, row.password_hash)) {
+    throw new Error("Current password is incorrect.");
+  }
+  if (newPassword.length < 6) {
+    throw new Error("New password must be at least 6 characters.");
+  }
+
+  db.prepare("UPDATE admins SET password_hash = ? WHERE admin_id = ?").run(
+    hashPassword(newPassword),
+    row.admin_id,
+  );
+
+  return {
+    adminId: row.admin_id,
+    name: row.name,
+    role: row.role,
+    email: row.email,
+    assignedTrackId: row.assigned_track_id || "all",
+    createdAt: row.created_at,
+  };
 }
 
 function nextCoordinatorLoginId(db: DatabaseSync, assignedTrackId: string): string {
