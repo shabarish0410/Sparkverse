@@ -70,7 +70,7 @@ export default function AdminGateLogin() {
       </div>
 
       <div className="auth-layout" style={{ padding: "12px 0" }}>
-        <div className="admin-gate-card">
+        <div className="admin-gate-card border-beam-card">
           <div className="admin-badge" style={{ marginBottom: "14px" }}>
             <ShieldCheck size={13} />
             <span>Coordinator &amp; Admin Portal</span>

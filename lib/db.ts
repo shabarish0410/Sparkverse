@@ -577,16 +577,20 @@ export function createUser(input: NewUserInput): PublicUser {
   throw new Error("Could not generate a unique Sparkverse ID.");
 }
 
-export function verifyUserCredentials(memberId: string, password: string): PublicUser | null {
+export function verifyUserCredentials(identifier: string, password: string): PublicUser | null {
   const db = initDatabase();
-  const normalizedId = memberId.trim().toUpperCase();
+  const trimmed = identifier.trim();
+  const isEmail = trimmed.includes("@");
 
   const row = db
     .prepare(
-      `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
-       FROM users WHERE UPPER(member_id) = ? LIMIT 1`,
+      isEmail
+        ? `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
+           FROM users WHERE LOWER(email_key) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1`
+        : `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
+           FROM users WHERE UPPER(member_id) = UPPER(?) LIMIT 1`,
     )
-    .get(normalizedId) as
+    .get(isEmail ? trimmed.toLowerCase() : trimmed.toUpperCase(), ...(isEmail ? [trimmed.toLowerCase()] : [])) as
     | {
         user_id: string;
         member_id: string;
@@ -655,7 +659,10 @@ function verifyStatelessSession<T extends { kind?: string; exp?: number }>(
   }
 }
 
-export function createSession(userId: string): { token: string; expiresAt: string } {
+export function createSession(
+  userId: string,
+  fallbackUser?: PublicUser,
+): { token: string; expiresAt: string } {
   const db = initDatabase();
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
@@ -680,7 +687,7 @@ export function createSession(userId: string): { token: string; expiresAt: strin
       }
     | undefined;
 
-  const user = userRow ? mapUserRow(userRow) : null;
+  const user = fallbackUser ?? (userRow ? mapUserRow(userRow) : null);
   const token = user
     ? signStatelessSession({
         kind: "user",
@@ -770,6 +777,7 @@ export function updateUserProfile(
     currentPassword?: string;
     newPassword?: string;
   },
+  sessionUser?: PublicUser,
 ): PublicUser {
   const db = initDatabase();
   const current = db
@@ -793,11 +801,32 @@ export function updateUserProfile(
       }
     | undefined;
 
+  const nextEmail = input.email.trim().toLowerCase();
+
+  // If the signed-in user landed on a fresh serverless container whose /tmp DB
+  // doesn't hold their row yet, allow updating non-password profile fields and
+  // re-signing their session cookie safely instead of crashing with "Account not found".
   if (!current) {
-    throw new Error("Account not found.");
+    if (input.newPassword && input.newPassword.length > 0) {
+      throw new Error(
+        "Password change requires your active session database. Please log in again and retry.",
+      );
+    }
+    if (!sessionUser) {
+      throw new Error("Account not found.");
+    }
+    return {
+      ...sessionUser,
+      fullName: input.fullName.trim(),
+      email: nextEmail,
+      collegeName: (input.collegeName ?? sessionUser.collegeName ?? "").trim(),
+      department: input.department.trim(),
+      yearOfStudy: input.yearOfStudy.trim(),
+      studentId: input.studentId.trim(),
+      mobileNumber: input.mobileNumber.trim(),
+    };
   }
 
-  const nextEmail = input.email.trim().toLowerCase();
   if (nextEmail !== current.email.toLowerCase()) {
     const dup = db
       .prepare("SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ? LIMIT 1")
@@ -822,6 +851,7 @@ export function updateUserProfile(
     `UPDATE users SET
        full_name = ?,
        email = ?,
+       email_key = ?,
        password_hash = ?,
        college_name = ?,
        department = ?,
@@ -831,6 +861,7 @@ export function updateUserProfile(
      WHERE user_id = ?`,
   ).run(
     input.fullName.trim(),
+    nextEmail,
     nextEmail,
     nextPasswordHash,
     (input.collegeName ?? current.college_name ?? "").trim(),

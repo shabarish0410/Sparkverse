@@ -4790,3 +4790,381 @@ html[data-theme="light"] .portal-field textarea {
   border-color: rgba(0, 119, 230, 0.28);
   color-scheme: light;
 }
+
+/* =====================================================================
+   21st.dev-inspired UI Upgrades: Spotlight Card, Border Beam & Bento Profile
+   ===================================================================== */
+@property --beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.border-beam-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.border-beam-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 215deg,
+    rgba(0, 157, 255, 0.85) 285deg,
+    rgba(56, 189, 248, 0.55) 325deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  animation: beamSpin 6s linear infinite;
+}
+
+@keyframes beamSpin {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border-beam-card::before {
+    animation: none;
+  }
+}
+
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  --spot-x: 50%;
+  --spot-y: 50%;
+}
+
+.spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(
+    360px circle at var(--spot-x) var(--spot-y),
+    rgba(0, 157, 255, 0.14),
+    transparent 62%
+  );
+  z-index: 1;
+}
+
+.spotlight-card:hover::after {
+  opacity: 1;
+}
+
+html[data-theme="light"] .spotlight-card::after {
+  background: radial-gradient(
+    360px circle at var(--spot-x) var(--spot-y),
+    rgba(0, 102, 204, 0.1),
+    transparent 62%
+  );
+}
+
+.experience-spotlight {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: inherit;
+}
+
+/* About section 21st.dev Bento highlight strip */
+.about-bento-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.about-bento-tile {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(7, 20, 33, 0.58);
+  border: 1px solid rgba(0, 157, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.about-bento-tile:hover {
+  border-color: rgba(0, 157, 255, 0.58);
+  transform: translateY(-2px);
+}
+
+.about-bento-tile strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--white);
+}
+
+.about-bento-tile span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-blue);
+}
+
+html[data-theme="light"] .about-bento-tile {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(0, 102, 204, 0.18);
+  box-shadow: 0 8px 24px rgba(7, 20, 33, 0.05);
+}
+
+html[data-theme="light"] .about-bento-tile strong {
+  color: #071421;
+}
+
+html[data-theme="light"] .about-bento-tile span {
+  color: #3f5873;
+}
+
+@media (max-width: 480px) {
+  .about-bento-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .about-bento-tile {
+    padding: 12px;
+  }
+}
+
+/* AuthModal animated tabs (layoutId sliding pill) */
+.auth-tabs button {
+  position: relative;
+  overflow: hidden;
+}
+
+.auth-tabs button.is-active {
+  background: transparent;
+}
+
+.auth-tab-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--blue);
+  z-index: 0;
+}
+
+.auth-tab-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+html[data-theme="light"] .auth-tabs button.is-active {
+  background: transparent;
+  color: #ffffff;
+}
+
+/* AuthModal Bento Profile Dashboard */
+.auth-avatar-initials {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.auth-profile-id-meta {
+  min-width: 0;
+}
+
+.auth-profile-id-meta .auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auth-head .auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auth-bento-grid {
+  display: grid;
+  grid-template-columns: 1.45fr 0.75fr 0.85fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.auth-bento-tile {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(7, 20, 33, 0.72);
+  border: 1px solid rgba(0, 157, 255, 0.24);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.auth-bento-tile span {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+
+.auth-bento-tile strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--white);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.auth-bento-tile strong.auth-bento-compact {
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.auth-bento-tile-id {
+  background: rgba(0, 157, 255, 0.1);
+  border-color: rgba(0, 157, 255, 0.42);
+}
+
+.auth-bento-id-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .auth-bento-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .auth-bento-tile-id {
+    grid-column: 1 / -1;
+  }
+}
+
+.auth-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #5eead4;
+  background: rgba(20, 241, 201, 0.12);
+  border: 1px solid rgba(20, 241, 201, 0.35);
+}
+
+.auth-readonly-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  color: var(--muted-blue);
+  background: rgba(0, 157, 255, 0.08);
+  border: 1px solid rgba(0, 157, 255, 0.24);
+}
+
+.auth-readonly-note strong {
+  color: var(--white);
+}
+
+.auth-pass-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.auth-pass-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-task-qr {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 4px;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 157, 255, 0.25);
+}
+
+.auth-quick-jumps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+html[data-theme="light"] .auth-bento-tile {
+  background: #f0f6fd;
+  border-color: rgba(0, 102, 204, 0.22);
+}
+
+html[data-theme="light"] .auth-bento-tile strong {
+  color: #071421;
+}
+
+html[data-theme="light"] .auth-bento-tile-id {
+  background: #e6f2ff;
+  border-color: rgba(0, 102, 204, 0.36);
+}
+
+html[data-theme="light"] .auth-success {
+  color: #0f766e;
+  background: #ccfbf1;
+  border-color: #2dd4bf;
+}
+
+html[data-theme="light"] .auth-readonly-note {
+  color: #334e68;
+  background: #eef6ff;
+  border-color: rgba(0, 102, 204, 0.24);
+}
+
+html[data-theme="light"] .auth-readonly-note strong {
+  color: #071421;
+}
+
+html[data-theme="light"] .auth-field-err {
+  color: #b91c1c;
+}
+
+html[data-theme="light"] .auth-tasks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #071421;
+}
+
+.auth-tasks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}

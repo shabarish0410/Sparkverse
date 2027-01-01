@@ -23,6 +23,7 @@ import ScrollDirector from "@/components/ScrollDirector";
 import TrackShowcase from "@/components/TrackShowcase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { LanyardTeam, type LanyardMember } from "@/components/ui/lanyard-team";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
 import type { SiteContent } from "@/lib/cms";
 
 const navigation = [
@@ -83,14 +84,14 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
   };
 
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch("/api/auth/me", { credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : { user: null }))
       .then((data: { user?: UserProfile | null }) => {
         if (data?.user) setUser(data.user);
       })
       .catch(() => {});
 
-    fetch("/api/admin/me")
+    fetch("/api/admin/me", { credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : { admin: null }))
       .then((data: { admin?: AdminProfile | null }) => {
         if (data?.admin) setAdmin(data.admin);
@@ -384,6 +385,24 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
                 <a className="text-link" href="#tracks">
                   {content.about.ctaText} <ArrowRight size={16} />
                 </a>
+                <div className="about-bento-strip" aria-label="Sparkverse highlights">
+                  <SpotlightCard className="about-bento-tile">
+                    <strong>{content.tracks.items.length}</strong>
+                    <span>Innovation Tracks</span>
+                  </SpotlightCard>
+                  <SpotlightCard className="about-bento-tile">
+                    <strong>QR</strong>
+                    <span>Live Verified Passes</span>
+                  </SpotlightCard>
+                  <SpotlightCard className="about-bento-tile">
+                    <strong>SV27</strong>
+                    <span>Student Identity ID</span>
+                  </SpotlightCard>
+                  <SpotlightCard className="about-bento-tile">
+                    <strong>100%</strong>
+                    <span>Student-Led Movement</span>
+                  </SpotlightCard>
+                </div>
               </Reveal>
             </div>
             <div className="about-orbit-mark" data-parallax aria-hidden="true" />
@@ -405,29 +424,31 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
               <div className="experience-grid">
                 {content.experiences.items.map((item, index) => (
                   <Reveal key={item.id} delay={(index % 4) * 0.05} className={`experience-card experience-${item.kind}`}>
-                    <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
-                      {item.imageUrl ? (
-                        <img
-                          src={item.imageUrl}
-                          alt=""
-                          style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
-                        />
-                      ) : (
-                        <>
-                          <span className="exp-shape exp-shape-a" />
-                          <span className="exp-shape exp-shape-b" />
-                          <span className="exp-shape exp-shape-c" />
-                          <span className="exp-shape exp-shape-d" />
-                        </>
-                      )}
-                    </div>
-                    <div className="experience-info">
-                      <div>
-                        <h3>{item.title}</h3>
-                        <p>{item.copy}</p>
+                    <SpotlightCard className="experience-spotlight">
+                      <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
+                          />
+                        ) : (
+                          <>
+                            <span className="exp-shape exp-shape-a" />
+                            <span className="exp-shape exp-shape-b" />
+                            <span className="exp-shape exp-shape-c" />
+                            <span className="exp-shape exp-shape-d" />
+                          </>
+                        )}
                       </div>
-                      <ArrowUpRight className="experience-arrow" size={18} />
-                    </div>
+                      <div className="experience-info">
+                        <div>
+                          <h3>{item.title}</h3>
+                          <p>{item.copy}</p>
+                        </div>
+                        <ArrowUpRight className="experience-arrow" size={18} />
+                      </div>
+                    </SpotlightCard>
                   </Reveal>
                 ))}
               </div>

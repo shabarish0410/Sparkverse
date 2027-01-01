@@ -109,17 +109,24 @@ export function validateNewUser(raw: unknown) {
 
 export function validateLogin(raw: unknown) {
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const memberId = cleanString(input.memberId, 32).toUpperCase();
+  const rawIdentifier = cleanString(input.memberId ?? input.identifier ?? input.email, 180);
+  const identifier = rawIdentifier.includes("@")
+    ? rawIdentifier.toLowerCase()
+    : rawIdentifier.toUpperCase();
   const password = typeof input.password === "string" ? input.password : "";
   const errors: Record<string, string> = {};
 
-  if (!memberId || !MEMBER_ID_RE.test(memberId)) {
-    errors.memberId = "Please enter your Sparkverse ID starting with SV27 (e.g. SV27001).";
+  if (!identifier) {
+    errors.memberId = "Please enter your Sparkverse ID (e.g. SV27001) or email address.";
+  } else if (!identifier.includes("@") && !MEMBER_ID_RE.test(identifier)) {
+    errors.memberId = "Enter a valid Sparkverse ID (e.g. SV27001) or email address.";
+  } else if (identifier.includes("@") && !EMAIL_RE.test(identifier)) {
+    errors.memberId = "Please enter a valid email address.";
   }
   if (!password) errors.password = "Please enter your password.";
 
   if (Object.keys(errors).length > 0) {
     return { valid: false as const, errors };
   }
-  return { valid: true as const, errors: {}, data: { memberId, password } };
+  return { valid: true as const, errors: {}, data: { memberId: identifier, password } };
 }

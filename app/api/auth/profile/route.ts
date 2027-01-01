@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import { readSessionToken, SIGNUP_YEAR_OPTIONS } from "@/lib/auth";
-import { DuplicateUserError, getUserBySessionToken, updateUserProfile } from "@/lib/db";
+import { attachSessionCookie, readSessionToken, SIGNUP_YEAR_OPTIONS } from "@/lib/auth";
+import {
+  createSession,
+  DuplicateUserError,
+  getUserBySessionToken,
+  updateUserProfile,
+} from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,22 +64,31 @@ export async function PUT(request: Request) {
       );
     }
 
-    const updated = updateUserProfile(user.userId, {
-      fullName,
-      email,
-      department,
-      yearOfStudy,
-      studentId,
-      mobileNumber,
-      collegeName,
-      currentPassword: body.currentPassword,
-      newPassword: body.newPassword,
-    });
+    const updated = updateUserProfile(
+      user.userId,
+      {
+        fullName,
+        email,
+        department,
+        yearOfStudy,
+        studentId,
+        mobileNumber,
+        collegeName,
+        currentPassword: body.currentPassword,
+        newPassword: body.newPassword,
+      },
+      user,
+    );
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       { user: updated },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
+    // Re-issue signed session cookie with updated profile fields so all serverless
+    // containers immediately reflect the latest profile without stale token claims.
+    const refreshed = createSession(updated.userId, updated);
+    attachSessionCookie(request, response, refreshed.token, refreshed.expiresAt);
+    return response;
   } catch (err) {
     if (err instanceof DuplicateUserError) {
       return NextResponse.json({ error: err.message }, { status: 409 });

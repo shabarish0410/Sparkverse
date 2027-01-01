@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const parsed = validateLogin(body);
   if (!parsed.valid) {
     return NextResponse.json(
-      { error: "Please enter your Sparkverse ID and password.", fieldErrors: parsed.errors },
+      { error: "Please enter your Sparkverse ID (or email) and password.", fieldErrors: parsed.errors },
       { status: 400 },
     );
   }
@@ -29,7 +29,10 @@ export async function POST(request: Request) {
   try {
     const user = verifyUserCredentials(parsed.data.memberId, parsed.data.password);
     if (!user) {
-      return NextResponse.json({ error: "Invalid Sparkverse ID or password." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid Sparkverse ID / email or password." },
+        { status: 401 },
+      );
     }
     const session = createSession(user.userId);
     const response = NextResponse.json({ user }, { status: 200, headers: { "Cache-Control": "no-store" } });
