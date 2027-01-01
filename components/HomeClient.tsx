@@ -244,10 +244,11 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
         </motion.header>
 
         <div id="main">
-          <section className="hero section-dark" aria-labelledby="hero-title">
+          <section className="hero section-dark" data-parallax-layers aria-labelledby="hero-title">
             {content.hero.bannerImageUrl && (
               <div
                 className="hero-custom-banner"
+                data-parallax-layer="1"
                 aria-hidden="true"
                 style={{
                   position: "absolute",
@@ -260,10 +261,10 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
                 }}
               />
             )}
-            <div className="hero-ambient hero-ambient-navy" aria-hidden="true" />
-            <div className="hero-ambient hero-ambient-blue" aria-hidden="true" />
+            <div className="hero-ambient hero-ambient-navy" data-parallax-layer="1" aria-hidden="true" />
+            <div className="hero-ambient hero-ambient-blue" data-parallax-layer="2" aria-hidden="true" />
             <div className="hero-layout content-width">
-              <div className="hero-copy">
+              <div className="hero-copy" data-parallax-layer="3">
                 <motion.div
                   className="hero-kicker"
                   initial={{ opacity: 0, y: 12 }}
@@ -319,7 +320,7 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
                 </motion.div>
               </div>
 
-              <div className="hero-visual">
+              <div className="hero-visual" data-parallax-layer="4">
                 <HeroCanvasLoader />
               </div>
             </div>

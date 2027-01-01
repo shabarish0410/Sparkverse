@@ -11,6 +11,7 @@ function LenisScrollSync() {
   useLenis(ScrollTrigger.update);
 
   useEffect(() => {
+    gsap.ticker.lagSmoothing(0);
     const frame = requestAnimationFrame(() => ScrollTrigger.refresh());
     return () => cancelAnimationFrame(frame);
   }, []);

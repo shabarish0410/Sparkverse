@@ -37,6 +37,37 @@ export default function ScrollDirector() {
         );
       });
 
+      gsap.utils.toArray<HTMLElement>("[data-parallax-layers]").forEach((triggerElement) => {
+        const tl = gsap.timeline({
+          scrollTrigger: {
+            trigger: triggerElement,
+            start: "0% 0%",
+            end: "100% 0%",
+            scrub: 0,
+          },
+        });
+
+        const layers = [
+          { layer: "1", yPercent: 45 },
+          { layer: "2", yPercent: 30 },
+          { layer: "3", yPercent: 18 },
+          { layer: "4", yPercent: 8 },
+        ];
+
+        layers.forEach((layerObj, idx) => {
+          const targets = triggerElement.querySelectorAll(`[data-parallax-layer="${layerObj.layer}"]`);
+          if (targets.length === 0) return;
+          tl.to(
+            targets,
+            {
+              yPercent: layerObj.yPercent,
+              ease: "none",
+            },
+            idx === 0 ? undefined : "<",
+          );
+        });
+      });
+
       gsap.utils.toArray<HTMLElement>("[data-parallax]").forEach((element) => {
         gsap.to(element, {
           yPercent: -10,
