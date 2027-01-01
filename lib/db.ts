@@ -17,6 +17,9 @@ function resolveDbPath(): string {
   if (process.env.SPARKVERSE_DB_PATH) {
     return path.resolve(process.env.SPARKVERSE_DB_PATH);
   }
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "sparkverse-registrations.sqlite");
+  }
   const localDir = path.join(process.cwd(), "data");
   try {
     fs.mkdirSync(localDir, { recursive: true });
