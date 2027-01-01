@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { NormalizedRegistration } from "./registration-validation";
@@ -13,9 +14,17 @@ const globalForDb = globalThis as unknown as {
 };
 
 function resolveDbPath(): string {
-  return process.env.SPARKVERSE_DB_PATH
-    ? path.resolve(process.env.SPARKVERSE_DB_PATH)
-    : path.join(process.cwd(), "data", "sparkverse-registrations.sqlite");
+  if (process.env.SPARKVERSE_DB_PATH) {
+    return path.resolve(process.env.SPARKVERSE_DB_PATH);
+  }
+  const localDir = path.join(process.cwd(), "data");
+  try {
+    fs.mkdirSync(localDir, { recursive: true });
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return path.join(localDir, "sparkverse-registrations.sqlite");
+  } catch {
+    return path.join(os.tmpdir(), "sparkverse-registrations.sqlite");
+  }
 }
 
 function initDatabase(): DatabaseSync {

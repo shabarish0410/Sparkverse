@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import TrackRegistrationClient from "@/components/TrackRegistrationClient";
+import { DEFAULT_SITE_CONTENT } from "@/lib/cms";
 import { getSiteContent } from "@/lib/db";
 import "./register.css";
 
@@ -11,7 +12,12 @@ export const metadata: Metadata = {
 };
 
 export default function RegisterPage() {
-  const content = getSiteContent();
+  let content = DEFAULT_SITE_CONTENT;
+  try {
+    content = getSiteContent();
+  } catch (err) {
+    console.error("RegisterPage getSiteContent fallback:", err);
+  }
   return (
     <TrackRegistrationClient
       registrationContent={content.registration}

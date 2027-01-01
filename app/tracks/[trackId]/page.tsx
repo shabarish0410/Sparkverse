@@ -18,7 +18,7 @@ import {
 import QuickTrackRegisterButton from "@/components/QuickTrackRegisterButton";
 import ThemeToggle from "@/components/ThemeToggle";
 import { tracks } from "@/data/tracks";
-import { mergeTrackWithOverride } from "@/lib/cms";
+import { DEFAULT_SITE_CONTENT, mergeTrackWithOverride } from "@/lib/cms";
 import { getSiteContent, listCoordinators } from "@/lib/db";
 import "./track-page.css";
 
@@ -34,7 +34,12 @@ export async function generateMetadata({
   if (!rawTrack) {
     return { title: "Track Not Found — SPARKVERSE" };
   }
-  const siteContent = getSiteContent();
+  let siteContent = DEFAULT_SITE_CONTENT;
+  try {
+    siteContent = getSiteContent();
+  } catch (err) {
+    console.error("generateMetadata getSiteContent fallback:", err);
+  }
   const override = siteContent.tracks.items.find((item) => item.id === trackId);
   const track = mergeTrackWithOverride(rawTrack, override);
   return {
@@ -54,10 +59,16 @@ export default async function TrackDetailPage({
     notFound();
   }
 
-  const siteContent = getSiteContent();
+  let siteContent = DEFAULT_SITE_CONTENT;
+  let dbCoordinators: ReturnType<typeof listCoordinators> = [];
+  try {
+    siteContent = getSiteContent();
+    dbCoordinators = listCoordinators(trackId);
+  } catch (err) {
+    console.error("TrackDetailPage DB fallback:", err);
+  }
   const override = siteContent.tracks.items.find((item) => item.id === trackId);
   const track = mergeTrackWithOverride(rawTrack, override);
-  const dbCoordinators = listCoordinators(trackId);
   const resolvedCoordinators = dbCoordinators.map((c) => ({
     id: c.id,
     fullName: c.name,
