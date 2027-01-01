@@ -6,10 +6,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const token = readAdminSessionToken(request);
-  const admin = getAdminBySessionToken(token);
-  return NextResponse.json(
-    { admin },
-    { status: 200, headers: { "Cache-Control": "no-store" } },
-  );
+  try {
+    const token = readAdminSessionToken(request);
+    const admin = getAdminBySessionToken(token);
+    return NextResponse.json(
+      { admin },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    console.error("Admin session check error:", err);
+    return NextResponse.json(
+      { admin: null },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }

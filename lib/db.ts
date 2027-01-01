@@ -608,36 +608,64 @@ export function verifyUserCredentials(memberId: string, password: string): Publi
 }
 
 const SESSION_DAYS = 30;
+const ADMIN_SESSION_DAYS = 14;
+
+function getSessionSigningKey(): Buffer {
+  const secret =
+    process.env.SPARKVERSE_SESSION_SECRET ||
+    process.env.SESSION_SECRET ||
+    process.env.VERCEL_PROJECT_ID ||
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.SPARKVERSE_ADMIN_PASSWORD ||
+    "sparkverse-local-session-v1";
+  return crypto.createHash("sha256").update(`sv-session|${secret}`).digest();
+}
+
+function signStatelessSession<T extends Record<string, unknown>>(payload: T): string {
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSigningKey())
+    .update(body)
+    .digest("base64url");
+  return `svs1.${body}.${sig}`;
+}
+
+function verifyStatelessSession<T extends { kind?: string; exp?: number }>(
+  token: string,
+  expectedKind: "admin" | "user",
+): T | null {
+  if (!token.startsWith("svs1.")) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [, body, sig] = parts;
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSigningKey())
+    .update(body)
+    .digest("base64url");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expectedSig, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T;
+    if (parsed.kind !== expectedKind) return null;
+    if (typeof parsed.exp !== "number" || parsed.exp <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export function createSession(userId: string): { token: string; expiresAt: string } {
   const db = initDatabase();
-  const token = crypto.randomBytes(32).toString("hex");
-  const tokenHash = hashSessionToken(token);
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
 
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(createdAt.toISOString());
-  db.prepare(
-    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-  ).run(tokenHash, userId, expiresAt.toISOString(), createdAt.toISOString());
-
-  return { token, expiresAt: expiresAt.toISOString() };
-}
-
-export function getUserBySessionToken(token: string | null | undefined): PublicUser | null {
-  if (!token || token.length < 20) return null;
-  const db = initDatabase();
-  const tokenHash = hashSessionToken(token);
-  const nowIso = new Date().toISOString();
-
-  const row = db
+  const userRow = db
     .prepare(
-      `SELECT u.user_id, u.member_id, u.full_name, u.email, u.college_name, u.department, u.year_of_study, u.student_id, u.mobile_number, u.created_at, s.expires_at
-       FROM sessions s
-       JOIN users u ON u.user_id = s.user_id
-       WHERE s.token_hash = ? LIMIT 1`,
+      `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
+       FROM users WHERE user_id = ? LIMIT 1`,
     )
-    .get(tokenHash) as
+    .get(userId) as
     | {
         user_id: string;
         member_id: string;
@@ -649,17 +677,78 @@ export function getUserBySessionToken(token: string | null | undefined): PublicU
         student_id: string;
         mobile_number: string;
         created_at: string;
-        expires_at: string;
       }
     | undefined;
 
-  if (!row) return null;
-  if (row.expires_at < nowIso) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
-    return null;
+  const user = userRow ? mapUserRow(userRow) : null;
+  const token = user
+    ? signStatelessSession({
+        kind: "user",
+        exp: expiresAt.getTime(),
+        jti: crypto.randomBytes(12).toString("hex"),
+        data: user,
+      })
+    : crypto.randomBytes(32).toString("hex");
+  const tokenHash = hashSessionToken(token);
+
+  try {
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(createdAt.toISOString());
+    db.prepare(
+      "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+    ).run(tokenHash, userId, expiresAt.toISOString(), createdAt.toISOString());
+  } catch (err) {
+    console.error("createSession DB write warning:", err);
   }
 
-  return mapUserRow(row);
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+export function getUserBySessionToken(token: string | null | undefined): PublicUser | null {
+  if (!token || token.length < 20) return null;
+  const nowIso = new Date().toISOString();
+
+  try {
+    const db = initDatabase();
+    const tokenHash = hashSessionToken(token);
+    const row = db
+      .prepare(
+        `SELECT u.user_id, u.member_id, u.full_name, u.email, u.college_name, u.department, u.year_of_study, u.student_id, u.mobile_number, u.created_at, s.expires_at
+         FROM sessions s
+         JOIN users u ON u.user_id = s.user_id
+         WHERE s.token_hash = ? LIMIT 1`,
+      )
+      .get(tokenHash) as
+      | {
+          user_id: string;
+          member_id: string;
+          full_name: string;
+          email: string;
+          college_name: string;
+          department: string;
+          year_of_study: string;
+          student_id: string;
+          mobile_number: string;
+          created_at: string;
+          expires_at: string;
+        }
+      | undefined;
+
+    if (row) {
+      if (row.expires_at < nowIso) {
+        db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+        return null;
+      }
+      return mapUserRow(row);
+    }
+  } catch {
+    // Fall through to stateless HMAC verification
+  }
+
+  const verified = verifyStatelessSession<{ kind?: string; exp?: number; data?: PublicUser }>(
+    token,
+    "user",
+  );
+  return verified?.data ?? null;
 }
 
 export function deleteSession(token: string | null | undefined): void {
@@ -820,33 +909,15 @@ export function verifyAdminCredentials(adminId: string, password: string): Publi
 
 export function createAdminSession(adminId: string): { token: string; expiresAt: string } {
   const db = initDatabase();
-  const token = crypto.randomBytes(32).toString("hex");
-  const tokenHash = hashSessionToken(token);
   const createdAt = new Date();
-  const expiresAt = new Date(createdAt.getTime() + 14 * 24 * 60 * 60 * 1000);
-
-  db.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").run(createdAt.toISOString());
-  db.prepare(
-    "INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-  ).run(tokenHash, adminId, expiresAt.toISOString(), createdAt.toISOString());
-
-  return { token, expiresAt: expiresAt.toISOString() };
-}
-
-export function getAdminBySessionToken(token: string | null | undefined): PublicAdmin | null {
-  if (!token || token.length < 20) return null;
-  const db = initDatabase();
-  const tokenHash = hashSessionToken(token);
-  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(createdAt.getTime() + ADMIN_SESSION_DAYS * 24 * 60 * 60 * 1000);
 
   const row = db
     .prepare(
-      `SELECT a.admin_id, a.name, a.role, a.email, a.assigned_track_id, a.created_at, s.expires_at
-       FROM admin_sessions s
-       JOIN admins a ON a.admin_id = s.admin_id
-       WHERE s.token_hash = ? LIMIT 1`,
+      `SELECT admin_id, name, role, email, assigned_track_id, created_at
+       FROM admins WHERE UPPER(admin_id) = UPPER(?) LIMIT 1`,
     )
-    .get(tokenHash) as
+    .get(adminId) as
     | {
         admin_id: string;
         name: string;
@@ -854,24 +925,91 @@ export function getAdminBySessionToken(token: string | null | undefined): Public
         email: string;
         assigned_track_id: string;
         created_at: string;
-        expires_at: string;
       }
     | undefined;
 
-  if (!row) return null;
-  if (row.expires_at < nowIso) {
-    db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(tokenHash);
-    return null;
+  const adminPayload: PublicAdmin | null = row
+    ? {
+        adminId: row.admin_id,
+        name: row.name,
+        role: row.role,
+        email: row.email,
+        assignedTrackId: row.assigned_track_id || "all",
+        createdAt: row.created_at,
+      }
+    : null;
+
+  const token = adminPayload
+    ? signStatelessSession({
+        kind: "admin",
+        exp: expiresAt.getTime(),
+        jti: crypto.randomBytes(12).toString("hex"),
+        data: adminPayload,
+      })
+    : crypto.randomBytes(32).toString("hex");
+  const tokenHash = hashSessionToken(token);
+
+  try {
+    db.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").run(createdAt.toISOString());
+    db.prepare(
+      "INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+    ).run(tokenHash, adminId, expiresAt.toISOString(), createdAt.toISOString());
+  } catch (err) {
+    console.error("createAdminSession DB write warning:", err);
   }
 
-  return {
-    adminId: row.admin_id,
-    name: row.name,
-    role: row.role,
-    email: row.email,
-    assignedTrackId: row.assigned_track_id || "all",
-    createdAt: row.created_at,
-  };
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+export function getAdminBySessionToken(token: string | null | undefined): PublicAdmin | null {
+  if (!token || token.length < 20) return null;
+  const nowIso = new Date().toISOString();
+
+  try {
+    const db = initDatabase();
+    const tokenHash = hashSessionToken(token);
+    const row = db
+      .prepare(
+        `SELECT a.admin_id, a.name, a.role, a.email, a.assigned_track_id, a.created_at, s.expires_at
+         FROM admin_sessions s
+         JOIN admins a ON a.admin_id = s.admin_id
+         WHERE s.token_hash = ? LIMIT 1`,
+      )
+      .get(tokenHash) as
+      | {
+          admin_id: string;
+          name: string;
+          role: string;
+          email: string;
+          assigned_track_id: string;
+          created_at: string;
+          expires_at: string;
+        }
+      | undefined;
+
+    if (row) {
+      if (row.expires_at < nowIso) {
+        db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(tokenHash);
+        return null;
+      }
+      return {
+        adminId: row.admin_id,
+        name: row.name,
+        role: row.role,
+        email: row.email,
+        assignedTrackId: row.assigned_track_id || "all",
+        createdAt: row.created_at,
+      };
+    }
+  } catch {
+    // Fall through to stateless HMAC verification
+  }
+
+  const verified = verifyStatelessSession<{ kind?: string; exp?: number; data?: PublicAdmin }>(
+    token,
+    "admin",
+  );
+  return verified?.data ?? null;
 }
 
 export function listAdminAccounts(): PublicAdmin[] {

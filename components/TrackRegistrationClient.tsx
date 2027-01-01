@@ -139,7 +139,7 @@ export default function TrackRegistrationClient({
                 Sign Up or Log In to Register
               </h2>
               <p style={{ margin: "0 0 18px", color: "var(--muted)", fontSize: "0.94rem" }}>
-                Please create your Sparkverse student profile or log in with your Sparkverse ID (`SV27...`) before registering for a track.
+                Please create your Sparkverse student profile or log in with your Sparkverse ID (<strong>SV27...</strong>) before registering for a track.
               </p>
               <button
                 type="button"

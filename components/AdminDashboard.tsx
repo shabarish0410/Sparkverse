@@ -132,6 +132,22 @@ export default function AdminDashboard({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Backspace") return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const editable =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable);
+      if (!editable) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
     if (!isChiefAdmin) return;
     fetch("/api/admin/accounts")
       .then((res) => (res.ok ? res.json() : { accounts: [] }))
@@ -656,7 +672,7 @@ export default function AdminDashboard({
             <div className="admin-card" style={{ gridColumn: "1 / -1" }}>
               <h2>Coordinator Login Accounts &amp; Track Shortcuts</h2>
               <p className="admin-card-sub">
-                Create track-specific coordinator login IDs so each coordinator can sign in and view only their own track&apos;s participations. Chief Admin (`COORD-01`) sees all registrations.
+                Create track-specific coordinator login IDs so each coordinator can sign in and view only their own track&apos;s participations. Chief Admin (<strong>COORD-01</strong>) sees all registrations.
               </p>
 
               <form onSubmit={handleCreateAccount} className="admin-form-grid" style={{ marginBottom: "20px" }}>

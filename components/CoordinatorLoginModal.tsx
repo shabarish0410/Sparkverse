@@ -34,7 +34,20 @@ export default function CoordinatorLoginModal({
     if (!open) return;
     setError("");
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key === "Backspace") {
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        const editable =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          Boolean(target?.isContentEditable);
+        if (!editable) event.preventDefault();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -55,6 +68,7 @@ export default function CoordinatorLoginModal({
       const response = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ adminId: adminId.trim(), password }),
       });
       const data = (await response.json()) as { error?: string; admin?: AdminProfile };
