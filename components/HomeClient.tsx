@@ -325,7 +325,7 @@ export default function HomeClient({ initialContent }: { initialContent: SiteCon
               </div>
             </div>
 
-            <div className="hero-foot content-width">
+            <div className="hero-foot content-width" data-parallax-layer="2">
               <div className="hero-origin">
                 <span>{content.hero.originLabel}</span>
                 <b>{content.hero.originValue}</b>

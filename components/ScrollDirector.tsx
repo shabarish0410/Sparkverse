@@ -48,10 +48,10 @@ export default function ScrollDirector() {
         });
 
         const layers = [
-          { layer: "1", yPercent: 45 },
-          { layer: "2", yPercent: 30 },
-          { layer: "3", yPercent: 18 },
-          { layer: "4", yPercent: 8 },
+          { layer: "1", yPercent: 60 },
+          { layer: "2", yPercent: 40 },
+          { layer: "3", yPercent: 24 },
+          { layer: "4", yPercent: 12 },
         ];
 
         layers.forEach((layerObj, idx) => {

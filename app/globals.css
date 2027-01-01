@@ -295,6 +295,14 @@ section[id] {
   max-width: 580px;
 }
 
+[data-parallax-layers] {
+  overflow: hidden;
+}
+
+[data-parallax-layer] {
+  will-change: transform;
+}
+
 .hero-kicker {
   display: inline-flex;
   align-items: center;
