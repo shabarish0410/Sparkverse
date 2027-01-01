@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Sparkles, UserRound, Users } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
-import { lookupParticipantForAttendance } from "@/lib/db";
+import { lookupParticipantForAttendance, type ParticipantLookupResult } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,20 @@ export default async function ParticipantPassPage({
 }) {
   const { code } = await params;
   const decoded = decodeURIComponent(code || "");
-  const lookup = lookupParticipantForAttendance(decoded);
+  let lookup: ParticipantLookupResult = {
+    found: false,
+    participantKey: "",
+    memberId: "",
+    registrationId: "",
+    user: null,
+    registrations: [],
+    attendance: null,
+  };
+  try {
+    lookup = lookupParticipantForAttendance(decoded);
+  } catch (err) {
+    console.error("ParticipantPassPage lookup fallback:", err);
+  }
 
   const profile = lookup.found
     ? {
