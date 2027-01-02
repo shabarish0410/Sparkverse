@@ -17,7 +17,7 @@ import {
 import type { UserProfile } from "@/components/AuthModal";
 import { portalTracks, yearOptions } from "@/data/tracks";
 import type { RegistrationFormContent } from "@/lib/cms";
-import { buildPublicPassUrl } from "@/lib/pass-url";
+import { buildEventQrPayload } from "@/lib/pass-url";
 import {
   validateRegistrationInput,
   type ParticipationType,
@@ -101,13 +101,19 @@ export default function EventRegistrationForm({
       return;
     }
     let cancelled = false;
-    const token = (confirmation as ConfirmedRegistration & { passToken?: string }).passToken;
-    QRCode.toDataURL(buildPublicPassUrl(confirmation.registrationId, token), {
-      width: 220,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: { dark: "#071421", light: "#ffffff" },
-    })
+    QRCode.toDataURL(
+      buildEventQrPayload({
+        registrationId: confirmation.registrationId,
+        trackId: confirmation.trackId,
+        memberId: initialProfile?.memberId,
+      }),
+      {
+        width: 380,
+        margin: 2,
+        errorCorrectionLevel: "H",
+        color: { dark: "#071421", light: "#ffffff" },
+      },
+    )
       .then((url) => {
         if (!cancelled) setTaskQrDataUrl(url);
       })

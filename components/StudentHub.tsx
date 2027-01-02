@@ -22,11 +22,12 @@ import {
   X,
 } from "lucide-react";
 import type { UserProfile } from "@/components/AuthModal";
+import FullscreenQrModal, { type FullscreenQrItem } from "@/components/FullscreenQrModal";
 import QuickTrackRegisterButton from "@/components/QuickTrackRegisterButton";
 import ThemeToggle from "@/components/ThemeToggle";
 import { tracks } from "@/data/tracks";
 import { mergeTrackWithOverride, type SiteContent } from "@/lib/cms";
-import { buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
+import { buildEventQrPayload, buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
 
 type HubSection = "tracks" | "events" | "timeline" | "about" | "achievements";
 
@@ -66,6 +67,7 @@ export default function StudentHub({
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [personalQr, setPersonalQr] = useState("");
   const [mobilePassesOpen, setMobilePassesOpen] = useState(false);
+  const [expandedQr, setExpandedQr] = useState<FullscreenQrItem | null>(null);
 
   const resolvedTracks = tracks.map((track) => {
     const override = content.tracks.items.find((item) => item.id === track.id);
@@ -76,8 +78,8 @@ export default function StudentHub({
 
   useEffect(() => {
     QRCode.toDataURL(buildPublicPassUrl(user.memberId, user.passToken), {
-      width: 180,
-      margin: 1,
+      width: 420,
+      margin: 2,
       errorCorrectionLevel: "M",
       color: { dark: "#0b1a2a", light: "#ffffff" },
     })
@@ -98,11 +100,15 @@ export default function StudentHub({
           for (const reg of items) {
             try {
               map[reg.registrationId] = await QRCode.toDataURL(
-                buildPublicPassUrl(reg.registrationId, reg.passToken),
+                buildEventQrPayload({
+                  registrationId: reg.registrationId,
+                  trackId: reg.trackId,
+                  memberId: user.memberId,
+                }),
                 {
-                  width: 180,
-                  margin: 1,
-                  errorCorrectionLevel: "M",
+                  width: 420,
+                  margin: 2,
+                  errorCorrectionLevel: "H",
                   color: { dark: "#0b1a2a", light: "#ffffff" },
                 },
               );
@@ -143,16 +149,33 @@ export default function StudentHub({
       <div className="hub-pass-card hub-pass-card-primary">
         <div className="hub-pass-card-top">
           <div>
-            <span className="hub-pass-eyebrow">STUDENT ID</span>
+            <span className="hub-pass-eyebrow">PROFILE QR · GOOGLE LENS</span>
             <strong className="hub-pass-id">{user.memberId}</strong>
             <span className="hub-pass-sub">{user.fullName}</span>
           </div>
           {personalQr && (
-            <img src={personalQr} alt={`QR pass for ${user.memberId}`} className="hub-pass-qr" />
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedQr({
+                  qrDataUrl: personalQr,
+                  badge: "PROFILE QR · GOOGLE LENS",
+                  title: user.fullName,
+                  subtitle: `${user.department} · ${user.yearOfStudy}`,
+                  code: user.memberId,
+                  note: "Scan with Google Lens to view profile only. Track Event QRs are coordinator-only.",
+                  fileName: `Sparkverse_${user.memberId}`,
+                })
+              }
+              aria-label="Open profile QR fullscreen"
+              style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer" }}
+            >
+              <img src={personalQr} alt={`QR pass for ${user.memberId}`} className="hub-pass-qr" />
+            </button>
           )}
         </div>
         <div className="hub-pass-card-foot">
-          <span>{user.department}</span>
+          <span>Tap QR for fullscreen</span>
           <Link href={buildPassHref(user.memberId, user.passToken)} className="hub-pass-link">
             Open <ArrowUpRight size={12} />
           </Link>
@@ -179,40 +202,70 @@ export default function StudentHub({
         </div>
       ) : (
         <div className="hub-pass-list">
-          {regs.map((reg) => (
-            <div key={reg.registrationId} className="hub-pass-card">
-              <div className="hub-pass-card-top">
-                <div style={{ minWidth: 0 }}>
-                  <span className="hub-pass-eyebrow">
-                    {reg.participationType === "team" ? `TEAM (${reg.teamSize})` : "INDIVIDUAL"}
-                  </span>
-                  <strong className="hub-pass-track">{reg.trackTitle}</strong>
-                  <span className="hub-pass-code">{reg.registrationId}</span>
+          {regs.map((reg) => {
+            const isTeam = reg.participationType === "team";
+            const countText = isTeam
+              ? `Team (${Math.max(2, reg.teamSize)} participants${reg.teamName ? ` · ${reg.teamName}` : ""})`
+              : "Individual (1 participant)";
+            const openTrackQr = () => {
+              if (!qrMap[reg.registrationId]) return;
+              setMobilePassesOpen(false);
+              setExpandedQr({
+                qrDataUrl: qrMap[reg.registrationId],
+                badge: "EVENT QR · COORDINATOR ONLY",
+                title: reg.trackTitle,
+                subtitle: `${user.fullName} · ${user.memberId}`,
+                code: reg.registrationId,
+                meta: `${countText}${reg.teamMembers ? ` • Members: ${reg.teamMembers}` : ""}`,
+                note: "Show this fullscreen QR to the assigned Track Coordinator. Google Lens cannot read event pass details.",
+                fileName: `Sparkverse_${reg.trackId}_${reg.registrationId}`,
+                coordinatorOnly: true,
+              });
+            };
+            return (
+              <div key={reg.registrationId} className="hub-pass-card">
+                <div className="hub-pass-card-top">
+                  <div style={{ minWidth: 0 }}>
+                    <span className="hub-pass-eyebrow">
+                      {isTeam ? `TEAM (${reg.teamSize})` : "INDIVIDUAL"} · EVENT QR
+                    </span>
+                    <strong className="hub-pass-track">{reg.trackTitle}</strong>
+                    <span className="hub-pass-code">{reg.registrationId}</span>
+                  </div>
+                  {qrMap[reg.registrationId] && (
+                    <button
+                      type="button"
+                      onClick={openTrackQr}
+                      aria-label={`Open ${reg.trackTitle} Event QR fullscreen`}
+                      style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer" }}
+                    >
+                      <img
+                        src={qrMap[reg.registrationId]}
+                        alt={`QR for ${reg.trackTitle}`}
+                        className="hub-pass-qr"
+                      />
+                    </button>
+                  )}
                 </div>
-                {qrMap[reg.registrationId] && (
-                  <img
-                    src={qrMap[reg.registrationId]}
-                    alt={`QR for ${reg.trackTitle}`}
-                    className="hub-pass-qr"
-                  />
+                {reg.teamName && (
+                  <div className="hub-pass-team">Team: {reg.teamName}</div>
                 )}
+                <div className="hub-pass-card-foot">
+                  <span className="hub-pass-verified">
+                    <CheckCircle2 size={12} aria-hidden="true" /> Coordinator-only
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openTrackQr}
+                    className="hub-pass-link"
+                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0 }}
+                  >
+                    Fullscreen QR <ArrowUpRight size={12} />
+                  </button>
+                </div>
               </div>
-              {reg.teamName && (
-                <div className="hub-pass-team">Team: {reg.teamName}</div>
-              )}
-              <div className="hub-pass-card-foot">
-                <span className="hub-pass-verified">
-                  <CheckCircle2 size={12} aria-hidden="true" /> Confirmed
-                </span>
-                <Link
-                  href={buildPassHref(reg.registrationId, reg.passToken)}
-                  className="hub-pass-link"
-                >
-                  View Pass <ArrowUpRight size={12} />
-                </Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -397,13 +450,36 @@ export default function StudentHub({
                         {isRegistered ? (
                           (() => {
                             const matched = regs.find((r) => r.trackId === track.id);
+                            if (matched && qrMap[matched.registrationId]) {
+                              const isTeam = matched.participationType === "team";
+                              const countText = isTeam
+                                ? `Team (${Math.max(2, matched.teamSize)} participants${matched.teamName ? ` · ${matched.teamName}` : ""})`
+                                : "Individual (1 participant)";
+                              return (
+                                <button
+                                  type="button"
+                                  className="hub-btn-secondary"
+                                  onClick={() =>
+                                    setExpandedQr({
+                                      qrDataUrl: qrMap[matched.registrationId],
+                                      badge: "EVENT QR · COORDINATOR ONLY",
+                                      title: matched.trackTitle,
+                                      subtitle: `${user.fullName} · ${user.memberId}`,
+                                      code: matched.registrationId,
+                                      meta: `${countText}${matched.teamMembers ? ` • Members: ${matched.teamMembers}` : ""}`,
+                                      note: "Show this fullscreen QR to the assigned Track Coordinator. Google Lens cannot read event pass details.",
+                                      fileName: `Sparkverse_${matched.trackId}_${matched.registrationId}`,
+                                      coordinatorOnly: true,
+                                    })
+                                  }
+                                >
+                                  Show Event QR <ArrowUpRight size={14} aria-hidden="true" />
+                                </button>
+                              );
+                            }
                             return (
                               <Link
-                                href={
-                                  matched
-                                    ? buildPassHref(matched.registrationId, matched.passToken)
-                                    : buildPassHref(user.memberId, user.passToken)
-                                }
+                                href={buildPassHref(user.memberId, user.passToken)}
                                 className="hub-btn-secondary"
                               >
                                 View QR Pass <ArrowUpRight size={14} aria-hidden="true" />
@@ -618,6 +694,7 @@ export default function StudentHub({
           )}
         </main>
       </div>
+      <FullscreenQrModal item={expandedQr} onClose={() => setExpandedQr(null)} />
     </div>
   );
 }

@@ -33,3 +33,20 @@ export function buildPassHref(code: string, passToken?: string | null): string {
 export function buildPublicPassUrl(code: string, passToken?: string | null): string {
   return `${getPublicPassOrigin()}${buildPassHref(code, passToken)}`;
 }
+
+/**
+ * Compact coordinator-only Event / Track QR payload.
+ * Scanning with Google Lens shows only an opaque verification code — never
+ * exposing event pass details publicly. Only the assigned Track Coordinator
+ * (or Chief Admin) inside the Coordinator Portal can decode & verify it.
+ */
+export function buildEventQrPayload(reg: {
+  registrationId: string;
+  trackId: string;
+  memberId?: string | null;
+}): string {
+  const tid = reg.trackId.trim().toLowerCase();
+  const rid = reg.registrationId.trim().toUpperCase();
+  const mid = reg.memberId ? reg.memberId.trim().toUpperCase() : "";
+  return `SVEVT:${tid}:${rid}${mid ? `:${mid}` : ""}`;
+}

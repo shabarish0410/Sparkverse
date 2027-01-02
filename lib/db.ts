@@ -30,7 +30,8 @@ function getPool(): Pool {
     connectionString,
     ssl: isLocal ? undefined : { rejectUnauthorized: false },
     max: 5,
-    idleTimeoutMillis: 15_000,
+    keepAlive: true,
+    idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
 
@@ -100,20 +101,28 @@ async function ensureSeeded(): Promise<void> {
   if (globalForPg.__sparkversePgInit) return globalForPg.__sparkversePgInit;
   const task = (async () => {
     try {
-      const defaultPw = process.env.SPARKVERSE_ADMIN_PASSWORD || "SparkAdmin@2027";
-      await query(
-        `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
-         ON CONFLICT (admin_id) DO NOTHING`,
-        ["COORD-01", "Lead Coordinator", "Chief Event Coordinator", "coordinator@sparkverse.edu", hashPassword(defaultPw), "all"],
+      const check = await query<{ admin_id: string }>(
+        `SELECT admin_id FROM public.admins WHERE admin_id IN ('COORD-01', 'COORD-INNO-01')`,
       );
-      const innoPw = process.env.SPARKVERSE_INNO_PASSWORD || "SparkInno@2027";
-      await query(
-        `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
-         ON CONFLICT (admin_id) DO NOTHING`,
-        ["COORD-INNO-01", "Innovation Coordinator", "Innovation & Problem Solving Coordinator", "innovation.coord@sparkverse.edu", hashPassword(innoPw), "innovation"],
-      );
+      const existing = new Set(check.rows.map((r) => String(r.admin_id).toUpperCase()));
+      if (!existing.has("COORD-01")) {
+        const defaultPw = process.env.SPARKVERSE_ADMIN_PASSWORD || "SparkAdmin@2027";
+        await query(
+          `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, now())
+           ON CONFLICT (admin_id) DO NOTHING`,
+          ["COORD-01", "Lead Coordinator", "Chief Event Coordinator", "coordinator@sparkverse.edu", hashPassword(defaultPw), "all"],
+        );
+      }
+      if (!existing.has("COORD-INNO-01")) {
+        const innoPw = process.env.SPARKVERSE_INNO_PASSWORD || "SparkInno@2027";
+        await query(
+          `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, now())
+           ON CONFLICT (admin_id) DO NOTHING`,
+          ["COORD-INNO-01", "Innovation Coordinator", "Innovation & Problem Solving Coordinator", "innovation.coord@sparkverse.edu", hashPassword(innoPw), "innovation"],
+        );
+      }
     } catch (err) {
       globalForPg.__sparkversePgInit = undefined;
       console.error("ensureSeeded warning:", err);
@@ -480,7 +489,6 @@ export async function createSession(
   const tokenHash = hashSessionToken(token);
 
   try {
-    await query(`DELETE FROM public.sessions WHERE expires_at < now()`);
     await query(
       `INSERT INTO public.sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)`,
       [tokenHash, userId, expiresAt.toISOString(), createdAt.toISOString()],
@@ -668,13 +676,15 @@ export async function createAdminSession(
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + ADMIN_SESSION_DAYS * 24 * 60 * 60 * 1000);
 
-  const res = await query(
-    `SELECT admin_id, name, role, email, assigned_track_id, created_at
-     FROM public.admins WHERE UPPER(admin_id) = UPPER($1) LIMIT 1`,
-    [adminId],
-  );
-  const row = res.rows[0];
-  const adminPayload: PublicAdmin | null = fallbackAdmin ?? (row ? mapAdminRow(row) : null);
+  let adminPayload: PublicAdmin | null = fallbackAdmin ?? null;
+  if (!adminPayload) {
+    const res = await query(
+      `SELECT admin_id, name, role, email, assigned_track_id, created_at
+       FROM public.admins WHERE UPPER(admin_id) = UPPER($1) LIMIT 1`,
+      [adminId],
+    );
+    if (res.rows[0]) adminPayload = mapAdminRow(res.rows[0]);
+  }
 
   const token = adminPayload
     ? signStatelessSession({
@@ -686,12 +696,11 @@ export async function createAdminSession(
     : crypto.randomBytes(32).toString("hex");
   const tokenHash = hashSessionToken(token);
 
-  if (row) {
+  if (adminPayload) {
     try {
-      await query(`DELETE FROM public.admin_sessions WHERE expires_at < now()`);
       await query(
         `INSERT INTO public.admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES ($1, $2, $3, $4)`,
-        [tokenHash, String(row.admin_id), expiresAt.toISOString(), createdAt.toISOString()],
+        [tokenHash, adminPayload.adminId, expiresAt.toISOString(), createdAt.toISOString()],
       );
     } catch (err) {
       console.error("createAdminSession DB write warning:", err);
@@ -1237,6 +1246,8 @@ export interface ParticipantLookupResult {
   participantKey: string;
   memberId: string;
   registrationId: string;
+  isEventQr?: boolean;
+  eventTrackId?: string;
   user: PublicUser | null;
   registrations: RegistrationSummary[];
   attendance: AttendanceRecord | null;
@@ -1259,15 +1270,29 @@ export async function lookupParticipantForAttendance(
   }
 
   let lookupToken = trimmed;
-  const passUrlMatch = trimmed.match(/\/pass\/([^/?#]+)/i);
-  if (passUrlMatch) {
-    lookupToken = decodeURIComponent(passUrlMatch[1]).trim();
-  } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:STUDENT:")) {
-    lookupToken = trimmed.slice("SPARKVERSE:STUDENT:".length).trim();
-  } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:REG:")) {
-    lookupToken = trimmed.slice("SPARKVERSE:REG:".length).trim();
-  } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:COORD:")) {
-    lookupToken = trimmed.slice("SPARKVERSE:COORD:".length).trim();
+  let isEventQr = false;
+  let eventTrackId = "";
+
+  // New compact coordinator-only Event QR format: SVEVT:<trackId>:<registrationId>[:<memberId>]
+  const evtMatch = trimmed.match(/^SVEVT:([^:]+):([^:]+)(?::([^:]+))?$/i);
+  if (evtMatch) {
+    isEventQr = true;
+    eventTrackId = evtMatch[1].trim().toLowerCase();
+    lookupToken = evtMatch[2].trim();
+  } else {
+    const passUrlMatch = trimmed.match(/\/pass\/([^/?#]+)/i);
+    if (passUrlMatch) {
+      lookupToken = decodeURIComponent(passUrlMatch[1]).trim();
+    } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:STUDENT:")) {
+      lookupToken = trimmed.slice("SPARKVERSE:STUDENT:".length).trim();
+    } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:REG:")) {
+      isEventQr = true;
+      lookupToken = trimmed.slice("SPARKVERSE:REG:".length).trim();
+    } else if (trimmed.toUpperCase().startsWith("SPARKVERSE:COORD:")) {
+      lookupToken = trimmed.slice("SPARKVERSE:COORD:".length).trim();
+    } else if (/^SV-\d{4}-/i.test(trimmed)) {
+      isEventQr = true;
+    }
   }
 
   const userRes = await query(
@@ -1318,15 +1343,17 @@ export async function lookupParticipantForAttendance(
 
   const memberId = user?.memberId || "";
   const registrationId = registrations[0]?.registrationId || "";
-  const participantKey = memberId || registrationId;
+  // For an Event QR, track attendance by registrationId when specific to a track event
+  const participantKey = isEventQr && registrationId ? registrationId : memberId || registrationId;
+  const resolvedTrackId = eventTrackId || (isEventQr ? registrations[0]?.trackId || "" : "");
 
   const attRes = await query(
     `SELECT * FROM public.attendance
      WHERE UPPER(participant_key) = UPPER($1)
-        OR ($2 <> '' AND UPPER(member_id) = UPPER($2))
-        OR ($3 <> '' AND UPPER(registration_id) = UPPER($3))
+        OR ($2 <> '' AND UPPER(registration_id) = UPPER($2))
+        OR ($3 = false AND $4 <> '' AND UPPER(member_id) = UPPER($4))
      LIMIT 1`,
-    [participantKey, memberId, registrationId],
+    [participantKey, registrationId, isEventQr, memberId],
   );
 
   return {
@@ -1334,6 +1361,8 @@ export async function lookupParticipantForAttendance(
     participantKey,
     memberId,
     registrationId,
+    isEventQr,
+    eventTrackId: resolvedTrackId || undefined,
     user,
     registrations,
     attendance: attRes.rows[0] ? mapAttendanceRow(attRes.rows[0]) : null,

@@ -35,7 +35,7 @@ export async function POST(request: Request) {
         { status: 401 },
       );
     }
-    const session = await createSession(user.userId);
+    const session = await createSession(user.userId, user);
     const response = NextResponse.json(
       { user: { ...user, passToken: buildMemberPassToken(user) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },

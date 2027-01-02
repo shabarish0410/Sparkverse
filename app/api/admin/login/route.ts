@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = await createAdminSession(admin.adminId);
+    const session = await createAdminSession(admin.adminId, admin);
     const response = NextResponse.json(
       { admin: { ...admin, passToken: buildCoordPassToken(admin) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },

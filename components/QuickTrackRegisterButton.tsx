@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, Loader2, User, Users, X } from "lucide-react";
 import AuthModal, { type UserProfile } from "@/components/AuthModal";
-import { buildPublicPassUrl } from "@/lib/pass-url";
+import { buildEventQrPayload } from "@/lib/pass-url";
 
 type ConfirmedReg = {
   registrationId: string;
@@ -135,11 +135,15 @@ export default function QuickTrackRegisterButton({
       }
       setConfirmed(data.registration);
       const url = await QRCode.toDataURL(
-        buildPublicPassUrl(data.registration.registrationId, data.registration.passToken),
+        buildEventQrPayload({
+          registrationId: data.registration.registrationId,
+          trackId: data.registration.trackId || trackId,
+          memberId: user.memberId,
+        }),
         {
-          width: 220,
+          width: 380,
           margin: 2,
-          errorCorrectionLevel: "M",
+          errorCorrectionLevel: "H",
           color: { dark: "#071421", light: "#ffffff" },
         },
       );

@@ -20,7 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { IDCardLanyard } from "@/components/ui/id-card-lanyard";
-import { buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
+import FullscreenQrModal, { type FullscreenQrItem } from "@/components/FullscreenQrModal";
+import { buildEventQrPayload, buildPassHref } from "@/lib/pass-url";
 
 type MyRegistrationItem = {
   registrationId: string;
@@ -105,6 +106,7 @@ export default function AuthModal({
   const [copiedId, setCopiedId] = useState(false);
   const [myRegs, setMyRegs] = useState<MyRegistrationItem[]>([]);
   const [taskQrMap, setTaskQrMap] = useState<Record<string, string>>({});
+  const [expandedQr, setExpandedQr] = useState<FullscreenQrItem | null>(null);
   const [editStatus, setEditStatus] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     fullName: "",
@@ -152,11 +154,15 @@ export default function AuthModal({
           for (const reg of regs) {
             try {
               qrEntries[reg.registrationId] = await QRCode.toDataURL(
-                buildPublicPassUrl(reg.registrationId, reg.passToken),
+                buildEventQrPayload({
+                  registrationId: reg.registrationId,
+                  trackId: reg.trackId,
+                  memberId: user?.memberId,
+                }),
                 {
-                  width: 180,
-                  margin: 1,
-                  errorCorrectionLevel: "M",
+                  width: 380,
+                  margin: 2,
+                  errorCorrectionLevel: "H",
                   color: { dark: "#0b1a2a", light: "#ffffff" },
                 },
               );
@@ -460,6 +466,7 @@ export default function AuthModal({
         };
 
   return (
+    <>
     <AnimatePresence>
       {open && (
         <motion.div
@@ -694,37 +701,64 @@ export default function AuthModal({
                         No track passes yet. Register for any track from your portal to generate QR passes.
                       </div>
                     ) : (
-                      myRegs.map((reg) => (
-                        <div key={reg.registrationId} className="settings-pass-row">
-                          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-                            {taskQrMap[reg.registrationId] && (
-                              <img
-                                src={taskQrMap[reg.registrationId]}
-                                alt={`QR for ${reg.trackTitle}`}
-                                className="settings-qr"
-                              />
-                            )}
-                            <div style={{ minWidth: 0 }}>
-                              <span className="settings-pass-tag">
-                                {reg.participationType === "team" ? `TEAM (${reg.teamSize})` : "INDIVIDUAL"}
-                              </span>
-                              <strong>{reg.trackTitle}</strong>
-                              <small>
-                                {reg.registrationId}
-                                {reg.teamName ? ` · Team: ${reg.teamName}` : ""}
-                              </small>
+                      myRegs.map((reg) => {
+                        const isTeam = reg.participationType === "team";
+                        const countText = isTeam
+                          ? `Team (${Math.max(2, reg.teamSize)} participants${reg.teamName ? ` · ${reg.teamName}` : ""})`
+                          : "Individual (1 participant)";
+                        const openTrackFullscreen = () => {
+                          if (!taskQrMap[reg.registrationId]) return;
+                          setExpandedQr({
+                            qrDataUrl: taskQrMap[reg.registrationId],
+                            badge: "EVENT QR · COORDINATOR ONLY",
+                            title: reg.trackTitle,
+                            subtitle: `${user.fullName} · ${user.memberId}`,
+                            code: reg.registrationId,
+                            meta: `${countText}${reg.teamMembers ? ` • Members: ${reg.teamMembers}` : ""}`,
+                            note: "Show this fullscreen QR to the assigned Track Coordinator. Google Lens cannot read event pass details.",
+                            fileName: `Sparkverse_${reg.trackId}_${reg.registrationId}`,
+                            coordinatorOnly: true,
+                          });
+                        };
+                        return (
+                          <div key={reg.registrationId} className="settings-pass-row">
+                            <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                              {taskQrMap[reg.registrationId] && (
+                                <button
+                                  type="button"
+                                  onClick={openTrackFullscreen}
+                                  aria-label={`Open ${reg.trackTitle} Event QR fullscreen`}
+                                  style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", flexShrink: 0 }}
+                                >
+                                  <img
+                                    src={taskQrMap[reg.registrationId]}
+                                    alt={`QR for ${reg.trackTitle}`}
+                                    className="settings-qr"
+                                  />
+                                </button>
+                              )}
+                              <div style={{ minWidth: 0 }}>
+                                <span className="settings-pass-tag">
+                                  {isTeam ? `TEAM (${reg.teamSize})` : "INDIVIDUAL"} · EVENT QR
+                                </span>
+                                <strong>{reg.trackTitle}</strong>
+                                <small>
+                                  {reg.registrationId}
+                                  {reg.teamName ? ` · Team: ${reg.teamName}` : ""}
+                                </small>
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              className="settings-btn-outline"
+                              onClick={openTrackFullscreen}
+                            >
+                              <span>Fullscreen QR</span>
+                              <ArrowUpRight size={13} />
+                            </button>
                           </div>
-                          <Link
-                            href={buildPassHref(reg.registrationId, reg.passToken)}
-                            className="settings-btn-outline"
-                            onClick={onClose}
-                          >
-                            <span>View Pass</span>
-                            <ArrowUpRight size={13} />
-                          </Link>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 )}
@@ -1056,5 +1090,7 @@ export default function AuthModal({
         </motion.div>
       )}
     </AnimatePresence>
+    <FullscreenQrModal item={expandedQr} onClose={() => setExpandedQr(null)} />
+    </>
   );
 }
