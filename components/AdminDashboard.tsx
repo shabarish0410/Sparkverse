@@ -117,12 +117,16 @@ export default function AdminDashboard({
   initialContent,
   initialCoordinators,
   initialAccounts = [],
+  initialRegistrationCount = 0,
+  initialParticipantCount = 0,
   isEphemeralStorage = false,
 }: {
   admin: AdminProfile;
   initialContent: SiteContent;
   initialCoordinators: CoordinatorRecord[];
   initialAccounts?: AdminProfile[];
+  initialRegistrationCount?: number;
+  initialParticipantCount?: number;
   isEphemeralStorage?: boolean;
 }) {
   const [currentAdmin, setCurrentAdmin] = useState<AdminProfile>(initialAdmin);
@@ -276,6 +280,12 @@ export default function AdminDashboard({
   const notify = (text: string, isError = false) => {
     setStatus({ text, isError });
   };
+
+  useEffect(() => {
+    if (!status) return;
+    const t = window.setTimeout(() => setStatus(null), status.isError ? 7000 : 4500);
+    return () => window.clearTimeout(t);
+  }, [status]);
 
   const saveSection = async <K extends SiteSectionKey>(section: K, data: SiteContent[K]) => {
     setSaving(true);
@@ -582,17 +592,24 @@ export default function AdminDashboard({
             </div>
             <div className="hub-welcome-stats">
               <div className="hub-stat-box">
-                <strong>{content.tracks.items.length}</strong>
-                <span>Tracks</span>
+                <strong>{initialRegistrationCount}</strong>
+                <span>{isChiefAdmin ? "All Registrations" : "Track Registrations"}</span>
               </div>
               <div className="hub-stat-box">
-                <strong>{coordinators.length}</strong>
-                <span>Coordinators</span>
+                <strong>{initialParticipantCount}</strong>
+                <span>Participants</span>
               </div>
-              <div className="hub-stat-box">
-                <strong>{isChiefAdmin ? "All" : "1"}</strong>
-                <span>Track Scope</span>
-              </div>
+              {isChiefAdmin ? (
+                <div className="hub-stat-box">
+                  <strong>{coordinators.length}</strong>
+                  <span>Coordinators</span>
+                </div>
+              ) : (
+                <div className="hub-stat-box">
+                  <strong>1</strong>
+                  <span>Assigned Track</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -615,9 +632,28 @@ export default function AdminDashboard({
           )}
 
           {status && (
-            <div className={`admin-toast ${status.isError ? "is-err" : "is-ok"}`} role="status">
-              <CheckCircle2 size={16} />
-              <span>{status.text}</span>
+            <div
+              className={`admin-toast admin-toast-floating ${status.isError ? "is-err" : "is-ok"}`}
+              role="status"
+            >
+              <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+              <span style={{ flex: 1 }}>{status.text}</span>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setStatus(null)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                  padding: "2px",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <X size={15} />
+              </button>
             </div>
           )}
 
@@ -960,11 +996,11 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {tab === "hero" && (
+        {isChiefAdmin && tab === "hero" && (
           <div className="admin-card">
-            <h2>Hero Section &amp; Main Banner</h2>
+            <h2>Hero Section, Banner &amp; Site Logo / Icon</h2>
             <p className="admin-card-sub">
-              Update the top hero headline, tagline, CTA buttons, and optional background banner image.
+              Update the top hero headline, tagline, CTA buttons, site logo icon, and optional background banner image. Changes go live immediately after saving.
             </p>
             <div className="admin-form-grid">
               <div className="admin-field">
@@ -1058,6 +1094,21 @@ export default function AdminDashboard({
               </div>
               <div className="admin-field admin-field-full">
                 <ImageUploader
+                  label="Site Logo / Icon (header, footer & brand mark)"
+                  value={content.hero.logoImageUrl || ""}
+                  onChange={(url) =>
+                    setContent((p) => ({ ...p, hero: { ...p.hero, logoImageUrl: url } }))
+                  }
+                  onStatus={notify}
+                />
+                {!content.hero.logoImageUrl && (
+                  <small style={{ color: "var(--muted)", fontSize: "0.78rem" }}>
+                    Currently using the default Sparkverse icon (<code>/sparkverse-mark.png</code>). Upload any PNG/SVG/WebP to replace it site-wide.
+                  </small>
+                )}
+              </div>
+              <div className="admin-field admin-field-full">
+                <ImageUploader
                   label="Hero Background Banner Image"
                   value={content.hero.bannerImageUrl}
                   onChange={(url) =>
@@ -1067,7 +1118,7 @@ export default function AdminDashboard({
                 />
               </div>
             </div>
-            <div style={{ marginTop: "18px" }}>
+            <div style={{ marginTop: "18px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="admin-btn-primary"
@@ -1075,13 +1126,17 @@ export default function AdminDashboard({
                 onClick={() => saveSection("hero", content.hero)}
               >
                 <Save size={15} />
-                <span>Save Hero &amp; Banner</span>
+                <span>{saving ? "Saving..." : "Save Hero & Banner"}</span>
               </button>
+              <Link href="/" target="_blank" className="admin-btn-ghost">
+                <ExternalLink size={14} />
+                <span>Preview Homepage</span>
+              </Link>
             </div>
           </div>
         )}
 
-        {tab === "tracks" && (
+        {isChiefAdmin && tab === "tracks" && (
           <>
             <div className="admin-card">
               <h2>Choose Your Track — Section &amp; Track Editor</h2>
@@ -1362,7 +1417,7 @@ export default function AdminDashboard({
           </>
         )}
 
-        {tab === "sections" && (
+        {isChiefAdmin && tab === "sections" && (
           <div className="admin-card">
             <div className="admin-subtabs">
               {(

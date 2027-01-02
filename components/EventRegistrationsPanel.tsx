@@ -34,9 +34,14 @@ export default function EventRegistrationsPanel({
   const [trackFilter, setTrackFilter] = useState<string>("all");
   const [modeFilter, setModeFilter] = useState<string>("all");
 
+  const isChief = !assignedTrackId || assignedTrackId === "all";
+  const assignedTrackTitle = isChief
+    ? "All Tracks"
+    : tracks.find((t) => t.id === assignedTrackId)?.title || assignedTrackId;
+
   useEffect(() => {
     setLoading(true);
-    fetch("/api/admin/registrations")
+    fetch("/api/admin/registrations", { credentials: "same-origin", cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { registrations: [] }))
       .then((data: { registrations?: RegistrationSummary[] }) => {
         setRegistrations(data.registrations ?? []);
@@ -44,6 +49,24 @@ export default function EventRegistrationsPanel({
       .catch(() => onStatus("Unable to load event registrations.", true))
       .finally(() => setLoading(false));
   }, [onStatus]);
+
+  const totalParticipantsAll = registrations.reduce(
+    (sum, r) => sum + (r.participationType === "team" ? Math.max(2, r.teamSize || 2) : 1),
+    0,
+  );
+
+  const trackBreakdown = tracks.map((t) => {
+    const items = registrations.filter((r) => r.trackId === t.id);
+    return {
+      id: t.id,
+      title: t.title,
+      regs: items.length,
+      participants: items.reduce(
+        (sum, r) => sum + (r.participationType === "team" ? Math.max(2, r.teamSize || 2) : 1),
+        0,
+      ),
+    };
+  });
 
   const filtered = registrations.filter((reg) => {
     if (trackFilter !== "all" && reg.trackId !== trackFilter) return false;
@@ -238,11 +261,15 @@ export default function EventRegistrationsPanel({
         }}
       >
         <div>
-          <h2>Event Registrations ({filtered.length})</h2>
+          <h2>
+            {isChief
+              ? `All Track Registrations (${filtered.length} shown · ${registrations.length} total)`
+              : `${assignedTrackTitle} (${registrations.length} Registrations)`}
+          </h2>
           <p className="admin-card-sub" style={{ marginBottom: 0 }}>
-            {assignedTrackId === "all"
-              ? "All participants registered across Sparkverse tracks. Export the filtered list below."
-              : `Participants registered for the ${assignedTrackId} track.`}
+            {isChief
+              ? `${registrations.length} total registrations · ${totalParticipantsAll} total participants across all 5 tracks.`
+              : `${registrations.length} registrations · ${totalParticipantsAll} total participants registered for ${assignedTrackTitle}.`}
           </p>
         </div>
 
@@ -277,9 +304,35 @@ export default function EventRegistrationsPanel({
         </div>
       </div>
 
-    <div
-      style={{
-        display: "grid",
+      {isChief && (
+        <div className="admin-track-stats-grid" aria-label="Registrations by track">
+          <button
+            type="button"
+            className={`admin-track-stat-card${trackFilter === "all" ? " is-active" : ""}`}
+            onClick={() => setTrackFilter("all")}
+          >
+            <span className="admin-track-stat-title">All Tracks</span>
+            <strong>{registrations.length}</strong>
+            <small>{totalParticipantsAll} participants</small>
+          </button>
+          {trackBreakdown.map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              className={`admin-track-stat-card${trackFilter === tb.id ? " is-active" : ""}`}
+              onClick={() => setTrackFilter(tb.id)}
+            >
+              <span className="admin-track-stat-title">{tb.title}</span>
+              <strong>{tb.regs}</strong>
+              <small>{tb.participants} participants</small>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
         gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
         gap: "10px",
         marginBottom: "18px",

@@ -11,6 +11,7 @@ export interface HeroContent {
   originLabel: string;
   originValue: string;
   bannerImageUrl: string;
+  logoImageUrl?: string;
 }
 
 export interface AboutContent {
@@ -161,6 +162,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     originLabel: "AN INITIATIVE BY",
     originValue: "SPARK INNOVATION CENTRE",
     bannerImageUrl: "",
+    logoImageUrl: "",
   },
   about: {
     label: "THE WHY",

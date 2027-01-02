@@ -8,6 +8,7 @@ import {
   getAdminBySessionToken,
   getSiteContent,
   listAdminAccounts,
+  listAllRegistrations,
   listCoordinators,
   type PublicAdmin,
 } from "@/lib/db";
@@ -39,12 +40,23 @@ export default async function AdminPage() {
   let content: SiteContent = DEFAULT_SITE_CONTENT;
   let coordinators: Awaited<ReturnType<typeof listCoordinators>> = [];
   let accounts: PublicAdmin[] = [];
+  let initialRegistrationCount = 0;
+  let initialParticipantCount = 0;
   try {
-    content = await getSiteContent();
-    coordinators = await listCoordinators();
-    if (admin.assignedTrackId === "all") {
-      accounts = await listAdminAccounts();
-    }
+    const [loadedContent, loadedCoords, loadedRegs, loadedAccounts] = await Promise.all([
+      getSiteContent(),
+      listCoordinators(),
+      listAllRegistrations(admin.assignedTrackId),
+      admin.assignedTrackId === "all" ? listAdminAccounts() : Promise.resolve([]),
+    ]);
+    content = loadedContent;
+    coordinators = loadedCoords;
+    accounts = loadedAccounts;
+    initialRegistrationCount = loadedRegs.length;
+    initialParticipantCount = loadedRegs.reduce(
+      (sum, r) => sum + (r.participationType === "team" ? Math.max(2, r.teamSize || 2) : 1),
+      0,
+    );
   } catch (err) {
     console.error("AdminPage data fallback:", err);
   }
@@ -59,6 +71,8 @@ export default async function AdminPage() {
       initialContent={content}
       initialCoordinators={coordinators}
       initialAccounts={accounts}
+      initialRegistrationCount={initialRegistrationCount}
+      initialParticipantCount={initialParticipantCount}
       isEphemeralStorage={
         !hasPersistentDb && Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
       }

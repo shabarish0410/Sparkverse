@@ -54,11 +54,11 @@ function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; 
   );
 }
 
-function Wordmark({ compact = false }: { compact?: boolean }) {
+function Wordmark({ compact = false, logoUrl = "/sparkverse-mark.png" }: { compact?: boolean; logoUrl?: string }) {
   return (
     <a href="#top" className={`wordmark${compact ? " wordmark-compact" : ""}`} aria-label="Sparkverse home">
       <span className="brand-mark" aria-hidden="true">
-        <img src="/sparkverse-mark.png" alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+        <img src={logoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
       </span>
       <span className="wordmark-text">SPARK<span>VERSE</span></span>
     </a>
@@ -165,6 +165,8 @@ export default function HomeClient({
     avatar: m.avatar || undefined,
   }));
 
+  const brandLogo = content.hero.logoImageUrl?.trim() || "/sparkverse-mark.png";
+
   if (user) {
     return (
       <MotionConfig reducedMotion="never">
@@ -199,7 +201,7 @@ export default function HomeClient({
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="nav-shell">
-            <Wordmark />
+            <Wordmark logoUrl={brandLogo} />
             <nav className={`desktop-nav${menuOpen ? " nav-active" : ""}`} aria-label="Main navigation">
               {navigation.map(([name, href]) => (
                 <a key={href} href={`#${href}`} onClick={() => setMenuOpen(false)}>
@@ -414,7 +416,7 @@ export default function HomeClient({
                   }}
                 >
                   <img
-                    src="/sparkverse-mark.png"
+                    src={brandLogo}
                     alt="Sparkverse logo"
                     style={{
                       width: "96px",
@@ -527,7 +529,7 @@ export default function HomeClient({
               />
               <Reveal className="organizer-note">
                 <span className="organizer-mark">
-                  <img src="/sparkverse-mark.png" alt="" style={{ width: "22px", height: "22px", objectFit: "contain", display: "block" }} />
+                  <img src={brandLogo} alt="" style={{ width: "22px", height: "22px", objectFit: "contain", display: "block" }} />
                 </span>
                 <div>
                   <span>{content.people.noteLabel}</span>
@@ -661,7 +663,7 @@ export default function HomeClient({
           <div className="content-width">
             <div className="footer-main">
               <div className="footer-brand">
-                <Wordmark compact />
+                <Wordmark compact logoUrl={brandLogo} />
                 <p>{content.footer.tagline}</p>
                 <span>
                   {content.footer.originLabel}<br />
