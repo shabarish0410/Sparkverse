@@ -443,82 +443,62 @@ export default function HomeClient({
                 <a className="text-link" href="#tracks">
                   {content.about.ctaText} <ArrowRight size={16} />
                 </a>
-                <div className="about-bento-strip" aria-label="Sparkverse highlights">
-                  <SpotlightCard className="about-bento-tile">
-                    <strong>{content.tracks.items.length}</strong>
-                    <span>Innovation Tracks</span>
-                  </SpotlightCard>
-                  <SpotlightCard className="about-bento-tile">
-                    <strong>QR</strong>
-                    <span>Live Verified Passes</span>
-                  </SpotlightCard>
-                  <SpotlightCard className="about-bento-tile">
-                    <strong>SV27</strong>
-                    <span>Student Identity ID</span>
-                  </SpotlightCard>
-                  <SpotlightCard className="about-bento-tile">
-                    <strong>100%</strong>
-                    <span>Student-Led Movement</span>
-                  </SpotlightCard>
-                </div>
               </Reveal>
             </div>
             <div className="about-orbit-mark" data-parallax aria-hidden="true" />
           </section>
 
-          <section className="member-lock-section section-dark section-pad" id="tracks" aria-labelledby="member-lock-heading">
-              <span id="experiences" className="anchor-alias" aria-hidden="true" />
-              <span id="schedule" className="anchor-alias" aria-hidden="true" />
-              <div className="content-width">
-                <SpotlightCard className="member-lock-card border-beam-card">
-                  <div className="member-lock-badge">
-                    <Lock size={14} aria-hidden="true" />
-                    <span>STUDENT MEMBER ACCESS</span>
-                  </div>
-                  <h2 id="member-lock-heading">
-                    Sign In to Unlock <span>Your Student Portal.</span>
+          <TrackShowcase
+            tracksContent={content.tracks}
+            onRegisterTrack={() => openAuth("register")}
+          />
+
+          <section className="experience-section section-pad" id="experiences">
+            <div className="content-width">
+              <Reveal className="section-head experience-head">
+                <div>
+                  <SectionLabel>{content.experiences.label}</SectionLabel>
+                  <h2 className="display-heading" data-story-reveal>
+                    {content.experiences.heading}<br /><span>{content.experiences.headingAccent}</span>
                   </h2>
-                  <p>
-                    Create your Sparkverse student profile or log in with your <strong>SV27</strong> ID (or email) to open your dedicated portal with all {content.tracks.items.length} tracks, events, timeline &amp; deadlines, achievements, and your live track pass sidebar.
-                  </p>
-
-                  <div className="member-lock-preview-grid">
-                    <div className="member-lock-tile">
-                      <Compass size={18} aria-hidden="true" />
-                      <strong>{content.tracks.items.length} Hack Tracks</strong>
-                      <span>Explore guidelines, rules, coordinators &amp; register</span>
-                    </div>
-                    <div className="member-lock-tile">
-                      <CalendarDays size={18} aria-hidden="true" />
-                      <strong>Timeline &amp; Deadlines</strong>
-                      <span>Event dates, milestones, rounds &amp; venue details</span>
-                    </div>
-                    <div className="member-lock-tile">
-                      <QrCode size={18} aria-hidden="true" />
-                      <strong>Live Pass Sidebar</strong>
-                      <span>Register multiple tracks with one email &amp; view QRs instantly</span>
-                    </div>
-                  </div>
-
-                  <div className="member-lock-actions">
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => openAuth("register")}
-                    >
-                      Create Student Profile <ArrowRight size={16} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => openAuth("login")}
-                    >
-                      Already Registered? Log In
-                    </button>
-                  </div>
-                </SpotlightCard>
+                </div>
+                <p className="section-intro">{content.experiences.intro}</p>
+              </Reveal>
+              <div className="experience-grid">
+                {content.experiences.items.map((item, index) => (
+                  <Reveal key={item.id} delay={(index % 4) * 0.05} className={`experience-card experience-${item.kind}`}>
+                    <SpotlightCard className="experience-spotlight">
+                      <div className={`experience-art art-${item.kind}`} data-scroll-visual aria-hidden="true">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            style={{ width: "100%", height: "100%", objectFit: "cover", position: "relative", zIndex: 1 }}
+                          />
+                        ) : (
+                          <>
+                            <span className="exp-shape exp-shape-a" />
+                            <span className="exp-shape exp-shape-b" />
+                            <span className="exp-shape exp-shape-c" />
+                            <span className="exp-shape exp-shape-d" />
+                          </>
+                        )}
+                      </div>
+                      <div className="experience-info">
+                        <div>
+                          <h3>{item.title}</h3>
+                          <p>{item.copy}</p>
+                        </div>
+                        <ArrowUpRight className="experience-arrow" size={18} />
+                      </div>
+                    </SpotlightCard>
+                  </Reveal>
+                ))}
               </div>
-            </section>
+            </div>
+          </section>
+
+          <EventTimeline timelineContent={content.timeline} />
 
           <section className="team-section section-pad" id="team">
             <div className="content-width">

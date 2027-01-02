@@ -524,16 +524,19 @@ export function LanyardTeam({
     const now = performance.now();
     const dt = Math.max(8, now - p.lastT) / 1000;
     const dx = e.clientX - a.x;
-    const dy = Math.max(8, e.clientY - a.y);
-    const th = clamp(Math.atan2(dx, dy), -MAX_ANGLE, MAX_ANGLE);
+    const dy = e.clientY - a.y;
+    const th = Math.atan2(dx, dy);
     const prev = S.th[i];
     S.th[i] = th;
     S.om[i] = S.om[i] * 0.4 + ((th - prev) / dt) * 0.6;
-    S.s[i] = clamp(Math.hypot(dx, dy) / p.grab, 0.9, 1.22);
+    // Allow stretching freely as far across the screen as the user pulls
+    S.s[i] = clamp(Math.hypot(dx, dy) / p.grab, 0.5, 12);
     S.sv[i] = 0;
     p.lastT = now;
     p.lastX = e.clientX;
     p.lastY = e.clientY;
+    const col = colEls.current[i];
+    if (col) col.style.zIndex = "80";
     kick();
   };
 
@@ -543,6 +546,8 @@ export function LanyardTeam({
     const S = sim.current;
     p.id = -1;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    const col = colEls.current[i];
+    if (col) col.style.zIndex = flipped[i] ? "20" : "1";
     if (S.drag === i) {
       S.drag = -1;
       S.om[i] = clamp(S.om[i], -9, 9);
@@ -594,7 +599,7 @@ export function LanyardTeam({
         </header>
       )}
 
-      <div className="relative overflow-hidden">
+      <div className="relative overflow-visible">
         <div
           ref={stageRef}
           role="list"
@@ -603,7 +608,7 @@ export function LanyardTeam({
           className={cx(
             "relative mt-2 w-full",
             layout.scroll
-              ? "snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+              ? "snap-x snap-mandatory overflow-x-auto overflow-y-visible [scrollbar-width:none]"
               : "overflow-visible",
           )}
           style={{ height: stageH }}

@@ -341,6 +341,16 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         skills: ["Guidance", "Feedback", "Oversight", "Direction"],
         avatar: "",
       },
+      {
+        id: "event-volunteers",
+        name: "Event volunteers",
+        role: "Names and profiles coming soon",
+        location: "On-Ground Support",
+        accent: "#14F1C9",
+        bio: "Student volunteers powering check-in desks, participant support, stage transitions and smooth event execution.",
+        skills: ["Hospitality", "Check-In", "Support", "Teamwork"],
+        avatar: "",
+      },
     ],
   },
   gallery: {

@@ -204,13 +204,22 @@ export default function TrackShowcase({
                         >
                           Explore Track <ArrowUpRight size={14} aria-hidden="true" />
                         </Link>
-                        <Link
-                          href={`/tracks/${track.id}`}
-                          className="track-tl-btn track-tl-btn-register"
-                          onClick={() => onRegisterTrack?.(track.id)}
-                        >
-                          Register <ArrowRight size={14} aria-hidden="true" />
-                        </Link>
+                        {onRegisterTrack ? (
+                          <button
+                            type="button"
+                            className="track-tl-btn track-tl-btn-register"
+                            onClick={() => onRegisterTrack(track.id)}
+                          >
+                            Register <ArrowRight size={14} aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <Link
+                            href={`/tracks/${track.id}`}
+                            className="track-tl-btn track-tl-btn-register"
+                          >
+                            Register <ArrowRight size={14} aria-hidden="true" />
+                          </Link>
+                        )}
                       </div>
                     </div>
                   </article>

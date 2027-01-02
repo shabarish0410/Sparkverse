@@ -1818,6 +1818,9 @@ section[id] {
 
 /* People */
 .team-section {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
   background: var(--black);
   border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
