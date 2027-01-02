@@ -12,16 +12,23 @@ function getPool(): Pool {
   if (globalForPg.__sparkversePgPool) {
     return globalForPg.__sparkversePgPool;
   }
-  const connectionString =
+  const rawConnectionString =
     process.env.DATABASE_URL ||
     process.env.POSTGRES_URL ||
     process.env.SUPABASE_DB_URL;
 
-  if (!connectionString) {
+  if (!rawConnectionString) {
     throw new Error(
       "Missing DATABASE_URL environment variable. Configure your Supabase Postgres connection string.",
     );
   }
+
+  // Upgrade Supabase Session pooler (:5432, max 15 clients) to Transaction pooler (:6543)
+  // so concurrent Vercel serverless invocations never hit EMAXCONNSESSION.
+  const connectionString = rawConnectionString.replace(
+    /(\.pooler\.supabase\.com):5432(\/|$)/i,
+    "$1:6543$2",
+  );
 
   const isLocal =
     connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
@@ -29,10 +36,11 @@ function getPool(): Pool {
   const pool = new Pool({
     connectionString,
     ssl: isLocal ? undefined : { rejectUnauthorized: false },
-    max: 5,
+    max: 2,
     keepAlive: true,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: 5_000,
     connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
   });
 
   globalForPg.__sparkversePgPool = pool;
