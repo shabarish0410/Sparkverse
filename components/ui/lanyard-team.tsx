@@ -608,7 +608,7 @@ export function LanyardTeam({
           className={cx(
             "relative mt-2 w-full",
             layout.scroll
-              ? "snap-x snap-mandatory overflow-x-auto overflow-y-visible [scrollbar-width:none]"
+              ? "snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
               : "overflow-visible",
           )}
           style={{ height: stageH }}

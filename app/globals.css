@@ -6806,6 +6806,254 @@ html[data-theme="light"] .settings-modal {
   }
 }
 
+/* =====================================================================
+   Comprehensive Mobile Optimization Pass (<= 760px / <= 480px)
+   Prevents horizontal overflow, iOS input zoom, wrapping tab bars,
+   and cramped topbar/modal/card layouts on small phones.
+   ===================================================================== */
+@media (max-width: 760px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  html[data-theme="light"] .mobile-nav {
+    background: rgba(255, 255, 255, 0.98);
+    border-bottom-color: rgba(7, 20, 33, 0.12);
+  }
+
+  html[data-theme="light"] .mobile-nav a {
+    color: #0b1a2a;
+    border-bottom-color: rgba(7, 20, 33, 0.08);
+  }
+
+  html[data-theme="light"] .menu-toggle {
+    color: #071421;
+    border-color: rgba(0, 102, 204, 0.36);
+  }
+
+  .hub-topbar-inner {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .hub-topbar-actions {
+    gap: 6px;
+  }
+
+  .hub-topbar-actions .hub-btn-ghost {
+    padding: 0 10px;
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  .hub-topbar-actions .hub-btn-ghost span:first-of-type {
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hub-btn-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .hub-mobile-pass-btn {
+    min-height: 34px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  /* Single-line horizontally scrollable tab bar instead of tall wrapping */
+  .hub-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 2px;
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+
+  .hub-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hub-nav-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .hub-welcome {
+    gap: 14px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+
+  .hub-welcome-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .hub-stat-box {
+    padding: 9px 10px;
+    min-width: 0;
+  }
+
+  .hub-stat-box strong {
+    font-size: 1.05rem;
+  }
+
+  .hub-stat-box span {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  .hub-card {
+    padding: 15px 14px;
+  }
+
+  .hub-track-actions .hub-btn-ghost,
+  .hub-track-actions .hub-btn-primary,
+  .hub-track-actions .hub-btn-secondary {
+    flex: 1 1 120px;
+  }
+
+  .settings-nav {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 4px;
+  }
+
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-pass-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .settings-footer {
+    flex-wrap: wrap;
+  }
+
+  .settings-footer button {
+    flex: 1 1 120px;
+  }
+
+  .settings-id-row {
+    flex-wrap: wrap;
+  }
+
+  /* Prevent iOS Safari zoom on input focus */
+  .auth-form input,
+  .auth-form select,
+  .settings-field input,
+  .settings-field select {
+    font-size: 16px;
+  }
+
+  .track-tl-actions {
+    flex-wrap: wrap;
+  }
+
+  .track-tl-btn {
+    min-height: 40px;
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-actions .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .content-width,
+  .nav-shell {
+    width: calc(100% - 28px);
+  }
+
+  .nav-actions {
+    gap: 6px;
+  }
+
+  .nav-cta {
+    min-width: 0;
+    padding: 0 10px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+
+  .wordmark-text {
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+  }
+
+  .hub-topbar-inner .wordmark-text {
+    font-size: 10.5px;
+  }
+
+  .hub-topbar-actions .hub-btn-ghost {
+    padding: 0 8px;
+  }
+
+  .hub-topbar-actions .hub-btn-ghost span:first-of-type {
+    display: none;
+  }
+
+  .auth-backdrop {
+    padding: 12px 10px 28px;
+  }
+
+  .auth-panel {
+    padding: 20px 15px;
+    border-radius: 14px;
+  }
+
+  .timeline-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .timeline-line {
+    left: 14px;
+  }
+
+  .timeline-right .timeline-card,
+  .timeline-left .timeline-card {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .timeline-badge {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .settings-modal {
+    border-radius: 12px;
+    max-height: 94vh;
+  }
+
+  .hub-drawer {
+    width: min(320px, 92vw);
+  }
+}
+
 .settings-empty {
   padding: 20px;
   border-radius: 10px;

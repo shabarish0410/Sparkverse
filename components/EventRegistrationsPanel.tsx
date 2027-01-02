@@ -277,14 +277,14 @@ export default function EventRegistrationsPanel({
         </div>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(220px, 1.4fr) minmax(160px, 0.8fr) minmax(140px, 0.7fr)",
-          gap: "10px",
-          marginBottom: "18px",
-        }}
-      >
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
+        gap: "10px",
+        marginBottom: "18px",
+      }}
+    >
         <div style={{ position: "relative" }}>
           <Search
             size={15}
