@@ -23,6 +23,12 @@ import AuthModal, { type UserProfile } from "@/components/AuthModal";
 import CoordinatorLoginModal, { type AdminProfile } from "@/components/CoordinatorLoginModal";
 import EventTimeline from "@/components/EventTimeline";
 import HeroCanvasLoader from "@/components/HeroCanvasLoader";
+import {
+  FaqSection,
+  MobileStickyRegisterBar,
+  RegistrationCtaSection,
+  WhyParticipateSection,
+} from "@/components/HomeExtraSections";
 import MagneticLink from "@/components/MagneticLink";
 import ScrollDirector from "@/components/ScrollDirector";
 import StudentHub from "@/components/StudentHub";
@@ -38,6 +44,7 @@ const navigation = [
   ["Experiences", "experiences"],
   ["Timeline", "schedule"],
   ["People", "team"],
+  ["FAQs", "faqs"],
 ];
 
 function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
@@ -455,6 +462,8 @@ export default function HomeClient({
             onRegisterTrack={() => openAuth("register")}
           />
 
+          <WhyParticipateSection />
+
           <section className="experience-section section-pad" id="experiences">
             <div className="content-width">
               <Reveal className="section-head experience-head">
@@ -585,6 +594,10 @@ export default function HomeClient({
               </div>
             </div>
           </section>
+
+          <FaqSection />
+
+          <RegistrationCtaSection onRegister={() => openAuth("register")} />
         </div>
 
         <AnimatePresence>
@@ -704,6 +717,8 @@ export default function HomeClient({
             </div>
           </div>
         </footer>
+
+        <MobileStickyRegisterBar onRegister={() => openAuth("register")} />
       </main>
     </MotionConfig>
   );
