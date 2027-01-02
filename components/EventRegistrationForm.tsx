@@ -109,8 +109,8 @@ export default function EventRegistrationForm({
       }),
       {
         width: 380,
-        margin: 2,
-        errorCorrectionLevel: "H",
+        margin: 3,
+        errorCorrectionLevel: "M",
         color: { dark: "#071421", light: "#ffffff" },
       },
     )

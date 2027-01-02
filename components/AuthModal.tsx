@@ -161,8 +161,8 @@ export default function AuthModal({
                 }),
                 {
                   width: 380,
-                  margin: 2,
-                  errorCorrectionLevel: "H",
+                  margin: 3,
+                  errorCorrectionLevel: "M",
                   color: { dark: "#0b1a2a", light: "#ffffff" },
                 },
               );

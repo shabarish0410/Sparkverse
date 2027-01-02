@@ -332,8 +332,8 @@ export default async function ParticipantPassPage({
           });
           const qrDataUrl = await QRCode.toDataURL(evtPayload, {
             width: 420,
-            margin: 2,
-            errorCorrectionLevel: "H",
+            margin: 3,
+            errorCorrectionLevel: "M",
             color: { dark: "#071421", light: "#ffffff" },
           });
           visibleTrackItems.push({
