@@ -6800,6 +6800,12 @@ html[data-theme="light"] .settings-modal {
   gap: 6px;
 }
 
+@media (max-width: 640px) {
+  .pass-hero-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 .settings-empty {
   padding: 20px;
   border-radius: 10px;
