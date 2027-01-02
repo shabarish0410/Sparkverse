@@ -6951,7 +6951,7 @@ html[data-theme="light"] .settings-modal {
     flex-wrap: wrap;
   }
 
-  // Prevent iOS Safari zoom on input focus
+  /* Prevent iOS Safari zoom on input focus */
   .auth-form input,
   .auth-form select,
   .settings-field input,
