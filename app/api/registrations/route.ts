@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
-import { createRegistration, DuplicateRegistrationError, getRegistrationStats } from "@/lib/db";
+import { readSessionToken } from "@/lib/auth";
+import {
+  createRegistration,
+  DuplicateRegistrationError,
+  getRegistrationStats,
+  getUserBySessionToken,
+} from "@/lib/db";
+import { buildTaskPassToken } from "@/lib/pass-token";
 import { validateRegistrationInput } from "@/lib/registration-validation";
 
 export const runtime = "nodejs";
@@ -63,10 +70,37 @@ export async function POST(request: Request) {
 
   try {
     const saved = createRegistration(validation.data);
-    return NextResponse.json(saved, {
-      status: 201,
-      headers: { "Cache-Control": "no-store" },
+    let memberId: string | undefined;
+    try {
+      const sessionUser = getUserBySessionToken(readSessionToken(request));
+      memberId = sessionUser?.memberId;
+    } catch {
+      // optional member link
+    }
+    const passToken = buildTaskPassToken({
+      registrationId: saved.registrationId,
+      memberId,
+      trackId: saved.trackId,
+      trackTitle: saved.trackTitle,
+      participationType: saved.participationType,
+      teamSize: saved.teamSize,
+      teamName: saved.teamName,
+      teamMembers: validation.data.teamMembers,
+      fullName: validation.data.fullName,
+      email: validation.data.email,
+      mobileNumber: validation.data.mobileNumber,
+      department: validation.data.department,
+      yearOfStudy: validation.data.yearOfStudy,
+      studentId: validation.data.studentId,
+      collegeName: validation.data.collegeName,
     });
+    return NextResponse.json(
+      { ...saved, passToken, registration: { ...saved, passToken } },
+      {
+        status: 201,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   } catch (error) {
     if (error instanceof DuplicateRegistrationError) {
       return NextResponse.json(

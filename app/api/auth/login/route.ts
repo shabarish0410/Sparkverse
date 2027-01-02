@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { attachSessionCookie, validateLogin } from "@/lib/auth";
 import { createSession, verifyUserCredentials } from "@/lib/db";
+import { buildMemberPassToken } from "@/lib/pass-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,10 @@ export async function POST(request: Request) {
       );
     }
     const session = createSession(user.userId);
-    const response = NextResponse.json({ user }, { status: 200, headers: { "Cache-Control": "no-store" } });
+    const response = NextResponse.json(
+      { user: { ...user, passToken: buildMemberPassToken(user) } },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
     attachSessionCookie(request, response, session.token, session.expiresAt);
     return response;
   } catch (err) {

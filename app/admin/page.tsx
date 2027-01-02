@@ -11,6 +11,7 @@ import {
   listCoordinators,
   type PublicAdmin,
 } from "@/lib/db";
+import { buildCoordPassToken } from "@/lib/pass-token";
 import "./admin.css";
 
 export const dynamic = "force-dynamic";
@@ -21,11 +22,12 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminPage() {
-  let admin: PublicAdmin | null = null;
+  let admin: (PublicAdmin & { passToken?: string }) | null = null;
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
-    admin = getAdminBySessionToken(token);
+    const found = getAdminBySessionToken(token);
+    admin = found ? { ...found, passToken: buildCoordPassToken(found) } : null;
   } catch (err) {
     console.error("AdminPage auth check fallback:", err);
   }

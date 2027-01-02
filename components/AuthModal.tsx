@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { IDCardLanyard } from "@/components/ui/id-card-lanyard";
+import { buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
 
 type MyRegistrationItem = {
   registrationId: string;
@@ -30,6 +31,7 @@ type MyRegistrationItem = {
   teamName: string | null;
   teamMembers: string | null;
   submittedAt: string;
+  passToken?: string;
 };
 
 export type UserProfile = {
@@ -43,6 +45,7 @@ export type UserProfile = {
   studentId: string;
   mobileNumber: string;
   createdAt: string;
+  passToken?: string;
 };
 
 type AuthMode = "register" | "login";
@@ -148,11 +151,10 @@ export default function AuthModal({
           const qrEntries: Record<string, string> = {};
           for (const reg of regs) {
             try {
-              const origin = typeof window !== "undefined" ? window.location.origin : "";
               qrEntries[reg.registrationId] = await QRCode.toDataURL(
-                `${origin}/pass/${encodeURIComponent(reg.registrationId)}`,
+                buildPublicPassUrl(reg.registrationId, reg.passToken),
                 {
-                  width: 160,
+                  width: 180,
                   margin: 1,
                   errorCorrectionLevel: "M",
                   color: { dark: "#0b1a2a", light: "#ffffff" },
@@ -678,7 +680,7 @@ export default function AuthModal({
                         <small>{user.fullName} · {user.department}</small>
                       </div>
                       <Link
-                        href={`/pass/${encodeURIComponent(user.memberId)}`}
+                        href={buildPassHref(user.memberId, user.passToken)}
                         className="settings-btn-outline"
                         onClick={onClose}
                       >
@@ -714,7 +716,7 @@ export default function AuthModal({
                             </div>
                           </div>
                           <Link
-                            href={`/pass/${encodeURIComponent(reg.registrationId)}`}
+                            href={buildPassHref(reg.registrationId, reg.passToken)}
                             className="settings-btn-outline"
                             onClick={onClose}
                           >

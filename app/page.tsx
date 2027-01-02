@@ -3,12 +3,13 @@ import HomeClient from "@/components/HomeClient";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/cms";
 import { getSiteContent, getUserBySessionToken, type PublicUser } from "@/lib/db";
+import { buildMemberPassToken } from "@/lib/pass-token";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   let content: SiteContent = DEFAULT_SITE_CONTENT;
-  let initialUser: PublicUser | null = null;
+  let initialUser: (PublicUser & { passToken?: string }) | null = null;
   try {
     content = getSiteContent();
   } catch (err) {
@@ -17,7 +18,8 @@ export default async function HomePage() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    initialUser = getUserBySessionToken(token);
+    const found = getUserBySessionToken(token);
+    initialUser = found ? { ...found, passToken: buildMemberPassToken(found) } : null;
   } catch (err) {
     console.error("HomePage auth lookup fallback:", err);
   }

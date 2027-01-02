@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { attachAdminSessionCookie } from "@/lib/adminAuth";
 import { createAdminSession, verifyAdminCredentials } from "@/lib/db";
+import { buildCoordPassToken } from "@/lib/pass-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
 
     const session = createAdminSession(admin.adminId);
     const response = NextResponse.json(
-      { admin },
+      { admin: { ...admin, passToken: buildCoordPassToken(admin) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
     attachAdminSessionCookie(response, session.token, session.expiresAt, request);

@@ -6,6 +6,7 @@ import {
   getUserBySessionToken,
   updateUserProfile,
 } from "@/lib/db";
+import { buildMemberPassToken } from "@/lib/pass-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,7 +82,7 @@ export async function PUT(request: Request) {
     );
 
     const response = NextResponse.json(
-      { user: updated },
+      { user: { ...updated, passToken: buildMemberPassToken(updated) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
     // Re-issue signed session cookie with updated profile fields so all serverless

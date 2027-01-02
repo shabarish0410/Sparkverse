@@ -8,6 +8,7 @@ import EventRegistrationForm, { type RegistrationPreview } from "@/components/Ev
 import ThemeToggle from "@/components/ThemeToggle";
 import { IDCardLanyard } from "@/components/ui/id-card-lanyard";
 import { tracks } from "@/data/tracks";
+import { buildPublicPassUrl } from "@/lib/pass-url";
 import { mergeTrackWithOverride, type RegistrationFormContent, type TracksSectionContent } from "@/lib/cms";
 
 export default function TrackRegistrationClient({
@@ -85,7 +86,7 @@ export default function TrackRegistrationClient({
     location: preview.collegeName.trim() || "Spark Innovation Centre",
     idNumber: preview.registrationId || "PENDING",
     qrValue: preview.registrationId
-      ? `${typeof window !== "undefined" ? window.location.origin : ""}/pass/${encodeURIComponent(preview.registrationId)}`
+      ? buildPublicPassUrl(preview.registrationId)
       : `SPARKVERSE:PREVIEW:${preview.fullName.trim() || "PARTICIPANT"}:${selectedTrackId || "TRACK"}`,
     validThru: "EVENT PASS",
     site: "sparkverse / pass",

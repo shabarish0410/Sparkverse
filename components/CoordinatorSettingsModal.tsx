@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import type { AdminProfile } from "@/components/CoordinatorLoginModal";
+import { buildPassHref } from "@/lib/pass-url";
 
 type SettingsTab = "profile" | "pass" | "security";
 
@@ -367,7 +368,7 @@ export default function CoordinatorSettingsModal({
                       </div>
                     </div>
                     <Link
-                      href={`/pass/${encodeURIComponent(admin.adminId)}`}
+                      href={buildPassHref(admin.adminId, admin.passToken)}
                       className="settings-btn-outline"
                       onClick={onClose}
                     >

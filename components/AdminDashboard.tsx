@@ -29,6 +29,7 @@ import CoordinatorSettingsModal from "@/components/CoordinatorSettingsModal";
 import EventRegistrationsPanel from "@/components/EventRegistrationsPanel";
 import ThemeToggle from "@/components/ThemeToggle";
 import type { AdminProfile } from "@/components/CoordinatorLoginModal";
+import { buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
 import { tracks as defaultTracks } from "@/data/tracks";
 import type { SiteContent, SiteSectionKey, TrackOverride } from "@/lib/cms";
 import type { CoordinatorRecord } from "@/lib/db";
@@ -148,16 +149,15 @@ export default function AdminDashboard({
   const [coordQrUrl, setCoordQrUrl] = useState("");
 
   useEffect(() => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    QRCode.toDataURL(`${origin}/pass/${encodeURIComponent(admin.adminId)}`, {
-      width: 140,
+    QRCode.toDataURL(buildPublicPassUrl(admin.adminId, admin.passToken), {
+      width: 180,
       margin: 1,
       errorCorrectionLevel: "M",
       color: { dark: "#0b1a2a", light: "#ffffff" },
     })
       .then((url) => setCoordQrUrl(url))
       .catch(() => {});
-  }, [admin.adminId]);
+  }, [admin.adminId, admin.passToken]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -409,7 +409,7 @@ export default function AdminDashboard({
         </div>
         <div className="hub-pass-card-foot">
           <span>{trackLabel}</span>
-          <Link href={`/pass/${encodeURIComponent(admin.adminId)}`} className="hub-pass-link">
+          <Link href={buildPassHref(admin.adminId, admin.passToken)} className="hub-pass-link">
             Open <ArrowUpRight size={12} />
           </Link>
         </div>

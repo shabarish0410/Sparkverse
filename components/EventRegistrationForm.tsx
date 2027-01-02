@@ -17,6 +17,7 @@ import {
 import type { UserProfile } from "@/components/AuthModal";
 import { portalTracks, yearOptions } from "@/data/tracks";
 import type { RegistrationFormContent } from "@/lib/cms";
+import { buildPublicPassUrl } from "@/lib/pass-url";
 import {
   validateRegistrationInput,
   type ParticipationType,
@@ -100,10 +101,10 @@ export default function EventRegistrationForm({
       return;
     }
     let cancelled = false;
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    QRCode.toDataURL(`${origin}/pass/${encodeURIComponent(confirmation.registrationId)}`, {
-      width: 160,
-      margin: 1,
+    const token = (confirmation as ConfirmedRegistration & { passToken?: string }).passToken;
+    QRCode.toDataURL(buildPublicPassUrl(confirmation.registrationId, token), {
+      width: 220,
+      margin: 2,
       errorCorrectionLevel: "M",
       color: { dark: "#071421", light: "#ffffff" },
     })

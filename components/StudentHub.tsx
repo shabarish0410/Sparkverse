@@ -26,6 +26,7 @@ import QuickTrackRegisterButton from "@/components/QuickTrackRegisterButton";
 import ThemeToggle from "@/components/ThemeToggle";
 import { tracks } from "@/data/tracks";
 import { mergeTrackWithOverride, type SiteContent } from "@/lib/cms";
+import { buildPassHref, buildPublicPassUrl } from "@/lib/pass-url";
 
 type HubSection = "tracks" | "events" | "timeline" | "about" | "achievements";
 
@@ -38,6 +39,7 @@ type RegistrationItem = {
   teamName: string | null;
   teamMembers: string | null;
   submittedAt: string;
+  passToken?: string;
 };
 
 const NAV_ITEMS: Array<{ id: HubSection; label: string; Icon: typeof Compass }> = [
@@ -73,16 +75,15 @@ export default function StudentHub({
   const registeredTrackIds = new Set(regs.map((r) => r.trackId));
 
   useEffect(() => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    QRCode.toDataURL(`${origin}/pass/${encodeURIComponent(user.memberId)}`, {
-      width: 140,
+    QRCode.toDataURL(buildPublicPassUrl(user.memberId, user.passToken), {
+      width: 180,
       margin: 1,
       errorCorrectionLevel: "M",
       color: { dark: "#0b1a2a", light: "#ffffff" },
     })
       .then((url) => setPersonalQr(url))
       .catch(() => {});
-  }, [user.memberId]);
+  }, [user.memberId, user.passToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,14 +94,13 @@ export default function StudentHub({
           if (cancelled) return;
           const items = data.registrations ?? [];
           setRegs(items);
-          const origin = typeof window !== "undefined" ? window.location.origin : "";
           const map: Record<string, string> = {};
           for (const reg of items) {
             try {
               map[reg.registrationId] = await QRCode.toDataURL(
-                `${origin}/pass/${encodeURIComponent(reg.registrationId)}`,
+                buildPublicPassUrl(reg.registrationId, reg.passToken),
                 {
-                  width: 140,
+                  width: 180,
                   margin: 1,
                   errorCorrectionLevel: "M",
                   color: { dark: "#0b1a2a", light: "#ffffff" },
@@ -153,7 +153,7 @@ export default function StudentHub({
         </div>
         <div className="hub-pass-card-foot">
           <span>{user.department}</span>
-          <Link href={`/pass/${encodeURIComponent(user.memberId)}`} className="hub-pass-link">
+          <Link href={buildPassHref(user.memberId, user.passToken)} className="hub-pass-link">
             Open <ArrowUpRight size={12} />
           </Link>
         </div>
@@ -205,7 +205,7 @@ export default function StudentHub({
                   <CheckCircle2 size={12} aria-hidden="true" /> Confirmed
                 </span>
                 <Link
-                  href={`/pass/${encodeURIComponent(reg.registrationId)}`}
+                  href={buildPassHref(reg.registrationId, reg.passToken)}
                   className="hub-pass-link"
                 >
                   View Pass <ArrowUpRight size={12} />
@@ -395,14 +395,21 @@ export default function StudentHub({
                           Explore <ArrowUpRight size={14} aria-hidden="true" />
                         </Link>
                         {isRegistered ? (
-                          <Link
-                            href={`/pass/${encodeURIComponent(
-                              regs.find((r) => r.trackId === track.id)?.registrationId || user.memberId,
-                            )}`}
-                            className="hub-btn-secondary"
-                          >
-                            View QR Pass <ArrowUpRight size={14} aria-hidden="true" />
-                          </Link>
+                          (() => {
+                            const matched = regs.find((r) => r.trackId === track.id);
+                            return (
+                              <Link
+                                href={
+                                  matched
+                                    ? buildPassHref(matched.registrationId, matched.passToken)
+                                    : buildPassHref(user.memberId, user.passToken)
+                                }
+                                className="hub-btn-secondary"
+                              >
+                                View QR Pass <ArrowUpRight size={14} aria-hidden="true" />
+                              </Link>
+                            );
+                          })()
                         ) : (
                           <QuickTrackRegisterButton
                             trackId={track.id}

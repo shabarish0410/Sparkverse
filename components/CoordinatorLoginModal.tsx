@@ -11,6 +11,7 @@ export interface AdminProfile {
   email: string;
   assignedTrackId?: string;
   createdAt: string;
+  passToken?: string;
 }
 
 interface CoordinatorLoginModalProps {
