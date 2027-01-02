@@ -117,11 +117,13 @@ export default function AdminDashboard({
   initialContent,
   initialCoordinators,
   initialAccounts = [],
+  isEphemeralStorage = false,
 }: {
   admin: AdminProfile;
   initialContent: SiteContent;
   initialCoordinators: CoordinatorRecord[];
   initialAccounts?: AdminProfile[];
+  isEphemeralStorage?: boolean;
 }) {
   const [currentAdmin, setCurrentAdmin] = useState<AdminProfile>(initialAdmin);
   const admin = currentAdmin;
@@ -177,7 +179,7 @@ export default function AdminDashboard({
 
   useEffect(() => {
     if (!isChiefAdmin) return;
-    fetch("/api/admin/accounts")
+    fetch("/api/admin/accounts", { credentials: "same-origin", cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { accounts: [] }))
       .then((data: { accounts?: AdminProfile[] }) => {
         if (data.accounts) setAdminAccounts(data.accounts);
@@ -194,6 +196,8 @@ export default function AdminDashboard({
       const res = await fetch("/api/admin/accounts", {
         method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify(accountForm),
       });
       const json = (await res.json()) as { account?: AdminProfile; accounts?: AdminProfile[]; error?: string };
@@ -227,6 +231,8 @@ export default function AdminDashboard({
     try {
       const res = await fetch(`/api/admin/accounts?adminId=${encodeURIComponent(adminId)}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        cache: "no-store",
       });
       const json = (await res.json()) as { accounts?: AdminProfile[]; error?: string };
       if (!res.ok || !json.accounts) {
@@ -278,14 +284,16 @@ export default function AdminDashboard({
       const res = await fetch("/api/admin/content", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({ section, data }),
       });
-      const json = (await res.json()) as { content?: SiteContent; error?: string };
+      const json = (await res.json().catch(() => ({}))) as { content?: SiteContent; error?: string };
       if (!res.ok || !json.content) {
         notify(json.error || "Unable to save changes.", true);
       } else {
         setContent(json.content);
-        notify(`Saved "${section}" changes to live site.`);
+        notify(`Saved "${section}" changes.`);
       }
     } catch {
       notify("Network error while saving.", true);
@@ -300,15 +308,18 @@ export default function AdminDashboard({
     setStatus(null);
     try {
       const res = await fetch("/api/admin/coordinators", {
-        method: "POST",
+        method: coordForm.id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify(coordForm),
       });
-      const json = (await res.json()) as { coordinators?: CoordinatorRecord[]; error?: string };
+      const json = (await res.json().catch(() => ({}))) as { coordinators?: CoordinatorRecord[]; error?: string };
       if (!res.ok || !json.coordinators) {
         notify(json.error || "Unable to save coordinator.", true);
       } else {
         setCoordinators(json.coordinators);
+        const wasEdit = Boolean(coordForm.id);
         setCoordForm({
           id: "",
           trackId: "all",
@@ -320,7 +331,7 @@ export default function AdminDashboard({
           photoUrl: "",
           sortOrder: 0,
         });
-        notify("Coordinator saved and published.");
+        notify(wasEdit ? "Coordinator updated." : "Coordinator added.");
       }
     } catch {
       notify("Network error while saving coordinator.", true);
@@ -334,12 +345,27 @@ export default function AdminDashboard({
     try {
       const res = await fetch(`/api/admin/coordinators?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        cache: "no-store",
       });
-      const json = (await res.json()) as { coordinators?: CoordinatorRecord[]; error?: string };
+      const json = (await res.json().catch(() => ({}))) as { coordinators?: CoordinatorRecord[]; error?: string };
       if (!res.ok || !json.coordinators) {
         notify(json.error || "Unable to delete coordinator.", true);
       } else {
         setCoordinators(json.coordinators);
+        if (coordForm.id === id) {
+          setCoordForm({
+            id: "",
+            trackId: "all",
+            name: "",
+            role: "",
+            association: "Spark Innovation Centre",
+            phone: "",
+            email: "",
+            photoUrl: "",
+            sortOrder: 0,
+          });
+        }
         notify("Coordinator removed.");
       }
     } catch {
@@ -570,6 +596,24 @@ export default function AdminDashboard({
             </div>
           </div>
 
+          {isEphemeralStorage && (
+            <div
+              className="admin-toast is-err"
+              role="note"
+              style={{
+                marginBottom: "16px",
+                background: "rgba(245, 158, 11, 0.12)",
+                color: "var(--ink)",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+              }}
+            >
+              <span>
+                <strong>Temporary serverless storage active:</strong> Vercel is currently running SQLite in ephemeral{" "}
+                <code>/tmp</code> memory (no cloud database URL connected). Saved edits, uploads, coordinators, and student accounts may not persist across separate server instances or redeploys until a Postgres database (e.g. Supabase / Neon) is connected.
+              </span>
+            </div>
+          )}
+
           {status && (
             <div className={`admin-toast ${status.isError ? "is-err" : "is-ok"}`} role="status">
               <CheckCircle2 size={16} />
@@ -760,7 +804,11 @@ export default function AdminDashboard({
                         className="admin-btn-ghost"
                         style={{ padding: "7px 10px" }}
                         aria-label={`Edit ${c.name}`}
-                        onClick={() => setCoordForm(c)}
+                        onClick={() => {
+                          setCoordForm(c);
+                          document.getElementById("coord-name")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          setTimeout(() => document.getElementById("coord-name")?.focus(), 250);
+                        }}
                       >
                         <Pencil size={14} />
                       </button>
@@ -881,15 +929,16 @@ export default function AdminDashboard({
                       className="admin-btn-ghost"
                       style={{ padding: "7px 10px" }}
                       aria-label={`Edit ${acc.adminId}`}
-                      onClick={() =>
+                      onClick={() => {
                         setAccountForm({
                           adminId: acc.adminId,
                           name: acc.name,
                           role: acc.role,
                           assignedTrackId: acc.assignedTrackId || "all",
                           password: "",
-                        })
-                      }
+                        });
+                        notify(`Editing login account ${acc.adminId} — update fields above and click Update.`);
+                      }}
                     >
                       <Pencil size={14} />
                     </button>

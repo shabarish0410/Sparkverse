@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/adminAuth";
 import { DEFAULT_SITE_CONTENT, type SiteSectionKey } from "@/lib/cms";
@@ -39,6 +40,13 @@ export async function PUT(request: Request) {
     }
 
     const content = saveSiteContentSection(section, body.data);
+    try {
+      revalidatePath("/", "layout");
+      revalidatePath("/register");
+      revalidatePath("/tracks/[trackId]", "page");
+    } catch {
+      // ignore in non-cached contexts
+    }
     return NextResponse.json(
       { content },
       { status: 200, headers: { "Cache-Control": "no-store" } },

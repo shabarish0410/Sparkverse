@@ -6951,12 +6951,25 @@ html[data-theme="light"] .settings-modal {
     flex-wrap: wrap;
   }
 
-  /* Prevent iOS Safari zoom on input focus */
+  // Prevent iOS Safari zoom on input focus
   .auth-form input,
   .auth-form select,
   .settings-field input,
   .settings-field select {
     font-size: 16px;
+  }
+
+  /* Reduce expensive GPU compositing on mobile for silky scrolling */
+  .border-beam-card::before {
+    animation: none;
+    opacity: 0.45;
+  }
+
+  .site-header,
+  .hub-topbar,
+  .auth-backdrop,
+  .mobile-nav {
+    backdrop-filter: none;
   }
 
   .track-tl-actions {

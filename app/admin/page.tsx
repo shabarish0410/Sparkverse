@@ -55,6 +55,9 @@ export default async function AdminPage() {
       initialContent={content}
       initialCoordinators={coordinators}
       initialAccounts={accounts}
+      isEphemeralStorage={Boolean(
+        process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
+      )}
     />
   );
 }

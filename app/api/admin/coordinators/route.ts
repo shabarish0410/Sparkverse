@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/adminAuth";
 import { deleteCoordinator, listCoordinators, upsertCoordinator } from "@/lib/db";
@@ -52,6 +53,13 @@ export async function POST(request: Request) {
       sortOrder: typeof body.sortOrder === "number" ? body.sortOrder : 0,
     });
 
+    try {
+      revalidatePath("/tracks/[trackId]", "page");
+      revalidatePath("/admin");
+    } catch {
+      // ignore
+    }
+
     return NextResponse.json(
       { coordinator, coordinators: listCoordinators() },
       { status: 201, headers: { "Cache-Control": "no-store" } },
@@ -78,7 +86,16 @@ export async function DELETE(request: Request) {
     }
     const deleted = deleteCoordinator(id.trim());
     if (!deleted) {
-      return NextResponse.json({ error: "Coordinator not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Coordinator not found on this server instance. Reload the list and try again." },
+        { status: 404 },
+      );
+    }
+    try {
+      revalidatePath("/tracks/[trackId]", "page");
+      revalidatePath("/admin");
+    } catch {
+      // ignore
     }
     return NextResponse.json(
       { ok: true, coordinators: listCoordinators() },

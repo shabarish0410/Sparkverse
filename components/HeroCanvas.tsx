@@ -281,11 +281,15 @@ export default function HeroCanvas() {
     let disposed = false;
     let renderer: THREE.WebGLRenderer;
 
+    const isMobile =
+      window.innerWidth <= 760 ||
+      window.matchMedia?.("(pointer: coarse)").matches === true;
+
     try {
       renderer = new THREE.WebGLRenderer({
         alpha: true,
-        antialias: true,
-        powerPreference: "high-performance",
+        antialias: !isMobile,
+        powerPreference: isMobile ? "default" : "high-performance",
       });
     } catch {
       setFallback(true);
@@ -295,7 +299,7 @@ export default function HeroCanvas() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1 : 1.75));
     renderer.domElement.className = "hero-webgl-canvas";
     renderer.domElement.setAttribute("aria-hidden", "true");
     host.appendChild(renderer.domElement);
@@ -344,7 +348,7 @@ export default function HeroCanvas() {
     scene.add(poolMesh);
 
     // Subtle blue bokeh dust field
-    const particleCount = 120;
+    const particleCount = isMobile ? 48 : 120;
     const positions = new Float32Array(particleCount * 3);
     const colors = new Float32Array(particleCount * 3);
     const palette = [
@@ -434,7 +438,7 @@ export default function HeroCanvas() {
 
     // Two-pass glowing blue fire stream revolving around the ENTIRE infinity loop:
     // 1. Soft wide fire bloom halo  2. Sharp flickering electric-blue core flame
-    const fireGlowGeo = buildInfinityRibbonGeometry(basePlaneWidth, basePlaneHeight, 0.24, 0.04, 280);
+    const fireGlowGeo = buildInfinityRibbonGeometry(basePlaneWidth, basePlaneHeight, 0.24, 0.04, isMobile ? 120 : 280);
     const fireGlowUniforms = {
       uTime: { value: 0 },
       uOpacity: { value: 0 },
@@ -455,7 +459,7 @@ export default function HeroCanvas() {
     fireGlowMesh.renderOrder = 7;
     logoMesh.add(fireGlowMesh);
 
-    const fireCoreGeo = buildInfinityRibbonGeometry(basePlaneWidth, basePlaneHeight, 0.15, 0.06, 280);
+    const fireCoreGeo = buildInfinityRibbonGeometry(basePlaneWidth, basePlaneHeight, 0.15, 0.06, isMobile ? 120 : 280);
     const fireCoreUniforms = {
       uTime: { value: 0 },
       uOpacity: { value: 0 },
@@ -628,10 +632,22 @@ export default function HeroCanvas() {
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
     let rafId = 0;
+    let lastRender = 0;
+    const minFrameMs = isMobile ? 33 : 0;
     const startTime = performance.now();
 
     const renderFrame = (now: number) => {
       if (disposed) return;
+
+      if (minFrameMs > 0 && now - lastRender < minFrameMs) {
+        if (inView && pageVisible) {
+          rafId = window.requestAnimationFrame(renderFrame);
+        } else {
+          rafId = 0;
+        }
+        return;
+      }
+      lastRender = now;
 
       const elapsed = (now - startTime) * 0.001;
       const revealElapsed = textureLoaded ? Math.min(1, (now - revealStart) / 1150) : 0;
