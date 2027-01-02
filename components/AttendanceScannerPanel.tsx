@@ -817,7 +817,7 @@ export default function AttendanceScannerPanel({
       </div>
 
       {/* ================================================================
-          PHONEPE / GOOGLE LENS STYLE FULLSCREEN SCANNER
+          MINIMAL NATIVE QR SCANNER (MATCHING REFERENCE) + FULLSCREEN RESULT
           ================================================================ */}
       {scannerOpen && (
         <div
@@ -828,16 +828,17 @@ export default function AttendanceScannerPanel({
             position: "fixed",
             inset: 0,
             zIndex: 9999,
-            background: "#000000",
+            background: lookup?.found || scanError ? "#0b1220" : "#000000",
             width: "100vw",
             height: "100dvh",
             overflow: "hidden",
             display: "flex",
             flexDirection: "column",
-            fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+            fontFamily:
+              "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           }}
         >
-          {/* Full-bleed live crisp camera feed */}
+          {/* Full-bleed crisp live camera feed (hidden when showing fullscreen details) */}
           <video
             ref={videoRef}
             muted
@@ -849,6 +850,7 @@ export default function AttendanceScannerPanel({
               height: "100%",
               objectFit: "cover",
               background: "#000000",
+              visibility: lookup?.found || scanError ? "hidden" : "visible",
             }}
           />
           <canvas ref={canvasRef} style={{ display: "none" }} />
@@ -861,449 +863,433 @@ export default function AttendanceScannerPanel({
                 inset: 0,
                 background: "rgba(255,255,255,0.28)",
                 pointerEvents: "none",
-                zIndex: 6,
+                zIndex: 12,
               }}
             />
           )}
 
-          {/* Top Floating Controls — Clean PhonePe Style */}
-          <div
-            style={{
-              position: "relative",
-              zIndex: 10,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "max(16px, env(safe-area-inset-top)) 16px 12px",
-              gap: "12px",
-            }}
-          >
-            <button
-              type="button"
-              onClick={closeFullscreenScanner}
-              aria-label="Close scanner"
-              style={{
-                width: "42px",
-                height: "42px",
-                borderRadius: "999px",
-                border: "none",
-                background: "rgba(15, 23, 42, 0.68)",
-                color: "#ffffff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-                backdropFilter: "blur(8px)",
-              }}
-            >
-              <X size={22} />
-            </button>
-
-            <div
-              style={{
-                padding: "7px 14px",
-                borderRadius: "999px",
-                background: "rgba(15, 23, 42, 0.68)",
-                color: "#ffffff",
-                fontSize: "0.82rem",
-                fontWeight: 600,
-                backdropFilter: "blur(8px)",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                maxWidth: "60vw",
-              }}
-            >
-              {trackTitle} · {checkedInCount}/{roster.length}
-            </div>
-
-            {torchSupported ? (
-              <button
-                type="button"
-                onClick={toggleTorch}
-                aria-label={torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+          {/* LIVE SCANNER VIEW — EXACT CLEAN LAYOUT (TOP X, "Find a QR code", 4 WHITE CORNERS, BOTTOM TORCH + GALLERY CIRCLES) */}
+          {!lookup?.found && !scanError && (
+            <>
+              {/* Minimal top-left Close button */}
+              <div
                 style={{
-                  width: "42px",
-                  height: "42px",
-                  borderRadius: "999px",
-                  border: "none",
-                  background: torchOn ? "#facc15" : "rgba(15, 23, 42, 0.68)",
-                  color: torchOn ? "#0f172a" : "#ffffff",
-                  display: "grid",
-                  placeItems: "center",
-                  cursor: "pointer",
-                  backdropFilter: "blur(8px)",
+                  position: "relative",
+                  zIndex: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "max(16px, env(safe-area-inset-top)) 16px 0",
                 }}
               >
-                {torchOn ? <FlashlightOff size={20} /> : <Flashlight size={20} />}
-              </button>
-            ) : (
-              <div style={{ width: "42px", height: "42px" }} />
-            )}
-          </div>
+                <button
+                  type="button"
+                  onClick={closeFullscreenScanner}
+                  aria-label="Close scanner"
+                  style={{
+                    width: "44px",
+                    height: "44px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "rgba(0, 0, 0, 0.36)",
+                    color: "#ffffff",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    backdropFilter: "blur(6px)",
+                  }}
+                >
+                  <X size={22} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManualSheetOpen(true)}
+                  aria-label="Enter ID manually"
+                  style={{
+                    width: "44px",
+                    height: "44px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "rgba(0, 0, 0, 0.36)",
+                    color: "#ffffff",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    backdropFilter: "blur(6px)",
+                  }}
+                >
+                  <Keyboard size={20} />
+                </button>
+              </div>
 
-          {/* Center Viewfinder (4 clean L-brackets + smooth sweep line) */}
-          <div
-            style={{
-              position: "relative",
-              flex: 1,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 5,
-              paddingBottom: "36px",
-            }}
-          >
-            {cameraActive && !lookup && !scanError && !loadingLookup && (
-              <>
+              {/* Center: "Find a QR code" + 4 clean white L-corner brackets */}
+              <div
+                style={{
+                  position: "relative",
+                  flex: 1,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  zIndex: 5,
+                  gap: "56px",
+                }}
+              >
+                <div
+                  style={{
+                    color: "#ffffff",
+                    fontSize: "1.18rem",
+                    fontWeight: 500,
+                    letterSpacing: "0.01em",
+                    textShadow: "0 1px 8px rgba(0, 0, 0, 0.65)",
+                  }}
+                >
+                  {loadingLookup ? "Verifying QR..." : "Find a QR code"}
+                </div>
+
+                {cameraActive ? (
+                  <div
+                    style={{
+                      position: "relative",
+                      width: "min(72vw, 276px)",
+                      height: "min(72vw, 276px)",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: "30px",
+                        height: "30px",
+                        borderTop: "3.5px solid #ffffff",
+                        borderLeft: "3.5px solid #ffffff",
+                        borderTopLeftRadius: "10px",
+                        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.45))",
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        right: 0,
+                        width: "30px",
+                        height: "30px",
+                        borderTop: "3.5px solid #ffffff",
+                        borderRight: "3.5px solid #ffffff",
+                        borderTopRightRadius: "10px",
+                        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.45))",
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: "absolute",
+                        bottom: 0,
+                        left: 0,
+                        width: "30px",
+                        height: "30px",
+                        borderBottom: "3.5px solid #ffffff",
+                        borderLeft: "3.5px solid #ffffff",
+                        borderBottomLeftRadius: "10px",
+                        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.45))",
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: "absolute",
+                        bottom: 0,
+                        right: 0,
+                        width: "30px",
+                        height: "30px",
+                        borderBottom: "3.5px solid #ffffff",
+                        borderRight: "3.5px solid #ffffff",
+                        borderBottomRightRadius: "10px",
+                        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.45))",
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      width: "min(86vw, 320px)",
+                      padding: "22px",
+                      borderRadius: "20px",
+                      background: "rgba(15, 23, 42, 0.9)",
+                      color: "#f8fafc",
+                      textAlign: "center",
+                    }}
+                  >
+                    <QrCode size={30} style={{ color: "#38bdf8", marginBottom: "8px" }} />
+                    <div style={{ fontWeight: 700, marginBottom: "6px" }}>
+                      {cameraError ? "Camera Unavailable" : "Opening Camera..."}
+                    </div>
+                    <p style={{ margin: "0 0 14px", fontSize: "0.86rem", color: "#cbd5e1", lineHeight: 1.45 }}>
+                      {cameraError || "Allow camera permission to scan."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={startCamera}
+                      style={{
+                        width: "100%",
+                        padding: "10px 14px",
+                        borderRadius: "12px",
+                        border: "none",
+                        background: "#0284c7",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Retry Camera
+                    </button>
+                  </div>
+                )}
+
+                <div style={{ height: "18px" }} />
+              </div>
+
+              {/* Bottom centered pair of circular buttons: Torch + Gallery Image Icon */}
+              {!manualSheetOpen && (
                 <div
                   style={{
                     position: "relative",
-                    width: "260px",
-                    height: "260px",
-                    borderRadius: "24px",
-                    boxShadow: "0 0 0 200vmax rgba(0, 0, 0, 0.52)",
-                    pointerEvents: "none",
+                    zIndex: 10,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "56px",
+                    padding: "16px 24px max(48px, env(safe-area-inset-bottom))",
                   }}
                 >
-                  {/* Top-Left bracket */}
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "42px",
-                      height: "42px",
-                      borderTop: "4px solid #ffffff",
-                      borderLeft: "4px solid #ffffff",
-                      borderTopLeftRadius: "24px",
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (torchSupported) {
+                        void toggleTorch();
+                      } else {
+                        onStatus("Flashlight is not supported on this camera.", true);
+                      }
                     }}
-                  />
-                  {/* Top-Right bracket */}
-                  <span
+                    aria-label={torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+                    title={torchOn ? "Flashlight On" : "Flashlight"}
                     style={{
-                      position: "absolute",
-                      top: 0,
-                      right: 0,
-                      width: "42px",
-                      height: "42px",
-                      borderTop: "4px solid #ffffff",
-                      borderRight: "4px solid #ffffff",
-                      borderTopRightRadius: "24px",
-                    }}
-                  />
-                  {/* Bottom-Left bracket */}
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      width: "42px",
-                      height: "42px",
-                      borderBottom: "4px solid #ffffff",
-                      borderLeft: "4px solid #ffffff",
-                      borderBottomLeftRadius: "24px",
-                    }}
-                  />
-                  {/* Bottom-Right bracket */}
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      right: 0,
-                      width: "42px",
-                      height: "42px",
-                      borderBottom: "4px solid #ffffff",
-                      borderRight: "4px solid #ffffff",
-                      borderBottomRightRadius: "24px",
-                    }}
-                  />
-                  {/* Single thin calm scanning line */}
-                  <div
-                    className="sv-scan-line"
-                    style={{
-                      position: "absolute",
-                      left: "18px",
-                      right: "18px",
-                      top: "12px",
-                      height: "2px",
+                      width: "62px",
+                      height: "62px",
                       borderRadius: "999px",
-                      background: "linear-gradient(90deg, transparent, #38bdf8, #ffffff, #38bdf8, transparent)",
-                      animation: "sv-scan-sweep 2.2s ease-in-out infinite alternate",
+                      border: "none",
+                      background: torchOn ? "#facc15" : "rgba(42, 42, 46, 0.72)",
+                      color: torchOn ? "#111827" : "#ffffff",
+                      display: "grid",
+                      placeItems: "center",
+                      cursor: "pointer",
+                      backdropFilter: "blur(8px)",
                     }}
-                  />
+                  >
+                    {torchOn ? <FlashlightOff size={26} /> : <Flashlight size={26} />}
+                  </button>
+
+                  <label
+                    aria-label="Scan QR from gallery image"
+                    title="Upload QR Image"
+                    style={{
+                      width: "62px",
+                      height: "62px",
+                      borderRadius: "999px",
+                      background: "rgba(42, 42, 46, 0.72)",
+                      color: "#ffffff",
+                      display: "grid",
+                      placeItems: "center",
+                      cursor: "pointer",
+                      backdropFilter: "blur(8px)",
+                    }}
+                  >
+                    <ImageIcon size={26} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleQrImageUpload}
+                      style={{ display: "none" }}
+                    />
+                  </label>
                 </div>
+              )}
 
-                <div
+              {/* Slide-up Manual ID Sheet */}
+              {manualSheetOpen && (
+                <form
+                  onSubmit={handleManualSubmit}
                   style={{
-                    marginTop: "22px",
-                    color: "#f8fafc",
-                    fontSize: "0.9rem",
-                    fontWeight: 500,
-                    letterSpacing: "0.01em",
-                    textShadow: "0 1px 6px rgba(0,0,0,0.7)",
-                  }}
-                >
-                  Align any Sparkverse QR inside the frame
-                </div>
-              </>
-            )}
-
-            {/* Camera unavailable fallback */}
-            {!cameraActive && !lookup && !scanError && !loadingLookup && (
-              <div
-                style={{
-                  width: "min(88vw, 340px)",
-                  padding: "24px",
-                  borderRadius: "20px",
-                  background: "#ffffff",
-                  color: "#0f172a",
-                  textAlign: "center",
-                }}
-              >
-                <QrCode size={32} style={{ color: "#0284c7", marginBottom: "10px" }} />
-                <h3 style={{ margin: "0 0 6px", fontSize: "1.1rem", fontWeight: 700 }}>
-                  {cameraError ? "Camera Unavailable" : "Opening Camera..."}
-                </h3>
-                <p style={{ margin: "0 0 16px", fontSize: "0.86rem", color: "#475569", lineHeight: 1.45 }}>
-                  {cameraError || "Allow camera permission to scan instantly."}
-                </p>
-                <button
-                  type="button"
-                  onClick={startCamera}
-                  style={{
-                    width: "100%",
-                    padding: "11px 16px",
-                    borderRadius: "12px",
-                    border: "none",
-                    background: "#0284c7",
-                    color: "#ffffff",
-                    fontWeight: 700,
-                    fontSize: "0.9rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  Retry Camera
-                </button>
-              </div>
-            )}
-
-            {/* Minimal clean spinner chip while verifying */}
-            {loadingLookup && (
-              <div
-                style={{
-                  padding: "14px 22px",
-                  borderRadius: "999px",
-                  background: "#ffffff",
-                  color: "#0f172a",
-                  fontSize: "0.9rem",
-                  fontWeight: 700,
-                  boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
-                }}
-              >
-                Verifying pass...
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Floating Dock — PhonePe Style (Gallery + Manual ID) */}
-          {!lookup && !scanError && !manualSheetOpen && (
-            <div
-              style={{
-                position: "relative",
-                zIndex: 10,
-                display: "flex",
-                justifyContent: "center",
-                gap: "12px",
-                padding: "12px 16px max(24px, env(safe-area-inset-bottom))",
-              }}
-            >
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "12px 20px",
-                  borderRadius: "999px",
-                  background: "rgba(255, 255, 255, 0.94)",
-                  color: "#0f172a",
-                  fontSize: "0.88rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  boxShadow: "0 6px 20px rgba(0,0,0,0.35)",
-                }}
-              >
-                <ImageIcon size={17} />
-                <span>Gallery</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleQrImageUpload}
-                  style={{ display: "none" }}
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={() => setManualSheetOpen(true)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "12px 20px",
-                  borderRadius: "999px",
-                  border: "1px solid rgba(255,255,255,0.28)",
-                  background: "rgba(15, 23, 42, 0.78)",
-                  color: "#ffffff",
-                  fontSize: "0.88rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  backdropFilter: "blur(8px)",
-                }}
-              >
-                <Keyboard size={17} />
-                <span>Enter ID</span>
-              </button>
-            </div>
-          )}
-
-          {/* Slide-up Manual ID Sheet */}
-          {manualSheetOpen && !lookup && !scanError && (
-            <form
-              onSubmit={handleManualSubmit}
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
-                zIndex: 20,
-                background: "#ffffff",
-                color: "#0f172a",
-                borderRadius: "24px 24px 0 0",
-                padding: "20px 20px max(24px, env(safe-area-inset-bottom))",
-                animation: "sv-sheet-up 0.2s ease",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                <strong style={{ fontSize: "1.02rem" }}>Enter Sparkverse ID or Task ID</strong>
-                <button
-                  type="button"
-                  onClick={() => setManualSheetOpen(false)}
-                  aria-label="Close manual entry"
-                  style={{ border: "none", background: "#f1f5f9", color: "#334155", width: "32px", height: "32px", borderRadius: "999px", display: "grid", placeItems: "center", cursor: "pointer" }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="e.g. SV27001 or SV-2027-..."
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value)}
-                  style={{
-                    flex: 1,
-                    padding: "12px 14px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5e1",
-                    background: "#f8fafc",
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 20,
+                    background: "#ffffff",
                     color: "#0f172a",
-                    fontSize: "0.95rem",
-                    outline: "none",
-                  }}
-                />
-                <button
-                  type="submit"
-                  style={{
-                    padding: "12px 18px",
-                    borderRadius: "12px",
-                    border: "none",
-                    background: "#0284c7",
-                    color: "#ffffff",
-                    fontWeight: 700,
-                    fontSize: "0.92rem",
-                    cursor: "pointer",
+                    borderRadius: "24px 24px 0 0",
+                    padding: "20px 20px max(28px, env(safe-area-inset-bottom))",
+                    animation: "sv-sheet-up 0.2s ease",
                   }}
                 >
-                  Check
-                </button>
-              </div>
-            </form>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                    <strong style={{ fontSize: "1.02rem" }}>Enter Sparkverse ID or Task ID</strong>
+                    <button
+                      type="button"
+                      onClick={() => setManualSheetOpen(false)}
+                      aria-label="Close manual entry"
+                      style={{
+                        border: "none",
+                        background: "#f1f5f9",
+                        color: "#334155",
+                        width: "34px",
+                        height: "34px",
+                        borderRadius: "999px",
+                        display: "grid",
+                        placeItems: "center",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="e.g. SV27001 or SV-2027-..."
+                      value={codeInput}
+                      onChange={(e) => setCodeInput(e.target.value)}
+                      style={{
+                        flex: 1,
+                        padding: "12px 14px",
+                        borderRadius: "12px",
+                        border: "1px solid #cbd5e1",
+                        background: "#f8fafc",
+                        color: "#0f172a",
+                        fontSize: "0.95rem",
+                        outline: "none",
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      style={{
+                        padding: "12px 18px",
+                        borderRadius: "12px",
+                        border: "none",
+                        background: "#0284c7",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                        fontSize: "0.92rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Check
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
           )}
 
-          {/* Clean Crisp Error Bottom Sheet (Wrong Track / Not Found) */}
+          {/* FULLSCREEN ERROR / WRONG TRACK SCREEN (No camera around it) */}
           {scanError && !loadingLookup && (
             <div
               style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
+                position: "relative",
                 zIndex: 20,
+                width: "100%",
+                height: "100%",
                 background: "#ffffff",
                 color: "#0f172a",
-                borderRadius: "24px 24px 0 0",
-                padding: "24px 20px max(26px, env(safe-area-inset-bottom))",
-                textAlign: "center",
-                boxShadow: "0 -12px 40px rgba(0,0,0,0.45)",
-                animation: "sv-sheet-up 0.2s ease",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                padding: "max(18px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom))",
               }}
             >
-              <div
-                style={{
-                  width: "48px",
-                  height: "48px",
-                  borderRadius: "999px",
-                  background: "#fee2e2",
-                  color: "#dc2626",
-                  display: "grid",
-                  placeItems: "center",
-                  margin: "0 auto 12px",
-                }}
-              >
-                <AlertCircle size={26} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "0.8rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#64748b" }}>
+                  {trackTitle}
+                </span>
+                <button
+                  type="button"
+                  onClick={closeFullscreenScanner}
+                  aria-label="Close"
+                  style={{
+                    width: "40px",
+                    height: "40px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "#f1f5f9",
+                    color: "#0f172a",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={22} />
+                </button>
               </div>
-              <h3 style={{ margin: "0 0 6px", fontSize: "1.18rem", fontWeight: 800 }}>
-                Cannot Check In
-              </h3>
-              <p style={{ margin: "0 0 20px", fontSize: "0.92rem", color: "#475569", lineHeight: 1.45 }}>
-                {scanError}
-              </p>
-              <div style={{ display: "flex", gap: "10px", maxWidth: "440px", margin: "0 auto" }}>
+
+              <div style={{ maxWidth: "460px", width: "100%", margin: "0 auto", textAlign: "center" }}>
+                <div
+                  style={{
+                    width: "68px",
+                    height: "68px",
+                    borderRadius: "999px",
+                    background: "#fee2e2",
+                    color: "#dc2626",
+                    display: "grid",
+                    placeItems: "center",
+                    margin: "0 auto 16px",
+                  }}
+                >
+                  <AlertCircle size={36} />
+                </div>
+                <h2 style={{ margin: "0 0 10px", fontSize: "1.55rem", fontWeight: 800 }}>
+                  Cannot Check In
+                </h2>
+                <p style={{ margin: 0, fontSize: "1rem", color: "#475569", lineHeight: 1.55 }}>
+                  {scanError}
+                </p>
+              </div>
+
+              <div style={{ maxWidth: "460px", width: "100%", margin: "0 auto", display: "flex", flexDirection: "column", gap: "10px" }}>
                 <button
                   type="button"
                   onClick={handleRescan}
                   style={{
-                    flex: 1,
+                    width: "100%",
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: "7px",
-                    padding: "13px 16px",
-                    borderRadius: "12px",
+                    gap: "8px",
+                    padding: "14px 16px",
+                    borderRadius: "14px",
                     border: "none",
                     background: "#0284c7",
                     color: "#ffffff",
                     fontWeight: 700,
-                    fontSize: "0.92rem",
+                    fontSize: "0.96rem",
                     cursor: "pointer",
                   }}
                 >
-                  <RefreshCw size={16} />
+                  <RefreshCw size={17} />
                   <span>Scan Next QR</span>
                 </button>
                 <button
                   type="button"
                   onClick={closeFullscreenScanner}
                   style={{
-                    padding: "13px 18px",
-                    borderRadius: "12px",
+                    width: "100%",
+                    padding: "13px 16px",
+                    borderRadius: "14px",
                     border: "1px solid #cbd5e1",
                     background: "#f8fafc",
                     color: "#0f172a",
                     fontWeight: 600,
-                    fontSize: "0.92rem",
+                    fontSize: "0.94rem",
                     cursor: "pointer",
                   }}
                 >
@@ -1313,97 +1299,141 @@ export default function AttendanceScannerPanel({
             </div>
           )}
 
-          {/* Clean PhonePe-Receipt Style Verified Participant Sheet */}
+          {/* FULLSCREEN VERIFIED PARTICIPANT DETAILS PAGE (Takes ENTIRE screen, zero camera behind it) */}
           {lookup?.found && profilePerson && !loadingLookup && (
             <div
               style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
+                position: "relative",
                 zIndex: 20,
-                maxHeight: "86dvh",
-                overflowY: "auto",
-                background: "#ffffff",
+                width: "100%",
+                height: "100%",
+                background: "#f8fafc",
                 color: "#0f172a",
-                borderRadius: "24px 24px 0 0",
-                padding: "16px 20px max(26px, env(safe-area-inset-bottom))",
-                boxShadow: "0 -14px 48px rgba(0,0,0,0.45)",
-                animation: "sv-sheet-up 0.22s ease",
+                display: "flex",
+                flexDirection: "column",
+                overflowY: "auto",
               }}
             >
-              <div style={{ maxWidth: "520px", margin: "0 auto" }}>
-                {/* Subtle drag handle */}
-                <div style={{ width: "38px", height: "4px", borderRadius: "999px", background: "#cbd5e1", margin: "0 auto 14px" }} />
-
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", marginBottom: "14px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: "46px",
-                        height: "46px",
-                        borderRadius: "999px",
-                        background: lookup.attendance ? "#dcfce7" : "#e0f2fe",
-                        color: lookup.attendance ? "#15803d" : "#0284c7",
-                        display: "grid",
-                        placeItems: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <CheckCircle2 size={24} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: lookup.attendance ? "#15803d" : "#0284c7" }}>
-                        {lookup.attendance ? "Checked In" : lookup.isEventQr ? "Verified Event Pass" : "Verified Profile"}
-                      </div>
-                      <h2 style={{ margin: "1px 0 0", fontSize: "1.32rem", fontWeight: 800, color: "#0f172a", lineHeight: 1.2 }}>
-                        {profilePerson.fullName}
-                      </h2>
-                      <div style={{ fontSize: "0.82rem", color: "#475569", marginTop: "2px", fontWeight: 600 }}>
-                        {[lookup.memberId, lookup.registrationId].filter(Boolean).join(" · ")}
-                      </div>
-                    </div>
+              {/* Sticky Clean Header */}
+              <div
+                style={{
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 2,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  padding: "max(16px, env(safe-area-inset-top)) 20px 14px",
+                  background: "#ffffff",
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: lookup.attendance ? "#15803d" : "#0284c7" }}>
+                    {lookup.attendance
+                      ? "Checked In"
+                      : lookup.isEventQr
+                        ? "Verified Event Pass"
+                        : "Verified Profile Pass"}
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleRescan}
-                    aria-label="Dismiss and scan another"
+                  <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "#64748b" }}>
+                    {trackTitle} · {checkedInCount}/{roster.length} Present
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeFullscreenScanner}
+                  aria-label="Close participant details"
+                  style={{
+                    width: "40px",
+                    height: "40px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "#f1f5f9",
+                    color: "#0f172a",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={22} />
+                </button>
+              </div>
+
+              {/* Fullscreen Content Body */}
+              <div
+                style={{
+                  flex: 1,
+                  width: "100%",
+                  maxWidth: "600px",
+                  margin: "0 auto",
+                  padding: "24px 20px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "16px",
+                }}
+              >
+                {/* Hero Identity Card */}
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "20px",
+                    padding: "22px 20px",
+                    textAlign: "center",
+                  }}
+                >
+                  <div
                     style={{
-                      width: "34px",
-                      height: "34px",
+                      width: "60px",
+                      height: "60px",
                       borderRadius: "999px",
-                      border: "none",
-                      background: "#f1f5f9",
-                      color: "#334155",
+                      background: lookup.attendance ? "#dcfce7" : "#e0f2fe",
+                      color: lookup.attendance ? "#15803d" : "#0284c7",
                       display: "grid",
                       placeItems: "center",
-                      cursor: "pointer",
-                      flexShrink: 0,
+                      margin: "0 auto 12px",
                     }}
                   >
-                    <X size={18} />
-                  </button>
+                    <CheckCircle2 size={32} />
+                  </div>
+                  <h2 style={{ margin: "0 0 6px", fontSize: "1.65rem", fontWeight: 800, color: "#0f172a" }}>
+                    {profilePerson.fullName}
+                  </h2>
+                  <div style={{ display: "flex", gap: "8px", justifyContent: "center", flexWrap: "wrap", marginTop: "8px" }}>
+                    {lookup.memberId && (
+                      <span style={{ padding: "5px 12px", borderRadius: "999px", fontSize: "0.82rem", fontWeight: 700, background: "#e0f2fe", color: "#0369a1" }}>
+                        Spark ID: {lookup.memberId}
+                      </span>
+                    )}
+                    {lookup.registrationId && (
+                      <span style={{ padding: "5px 12px", borderRadius: "999px", fontSize: "0.82rem", fontWeight: 700, background: "#f3e8ff", color: "#7e22ce" }}>
+                        {lookup.registrationId}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                {/* Clear Team / Individual Count Summary */}
+                {/* Group / Individual + Exact Count Card */}
                 {primaryReg && (
                   <div
                     style={{
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "18px",
+                      padding: "18px",
                       display: "flex",
                       alignItems: "center",
-                      gap: "12px",
-                      padding: "13px 14px",
-                      borderRadius: "14px",
-                      background: "#f8fafc",
-                      border: "1px solid #e2e8f0",
-                      marginBottom: "14px",
+                      gap: "14px",
                     }}
                   >
                     <div
                       style={{
-                        width: "38px",
-                        height: "38px",
-                        borderRadius: "10px",
+                        width: "48px",
+                        height: "48px",
+                        borderRadius: "14px",
                         background: "#e0f2fe",
                         color: "#0284c7",
                         display: "grid",
@@ -1411,58 +1441,119 @@ export default function AttendanceScannerPanel({
                         flexShrink: 0,
                       }}
                     >
-                      {participantCount > 1 ? <Users size={20} /> : <UserRound size={20} />}
+                      {participantCount > 1 ? <Users size={24} /> : <UserRound size={24} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#0284c7", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "#0284c7" }}>
                         {primaryReg.trackTitle}
                       </div>
-                      <strong style={{ fontSize: "1rem", color: "#0f172a" }}>
+                      <strong style={{ display: "block", fontSize: "1.18rem", color: "#0f172a", marginTop: "2px" }}>
                         {participantCount > 1
                           ? `Team · ${participantCount} Participants${primaryReg.teamName ? ` (${primaryReg.teamName})` : ""}`
                           : "Individual · 1 Participant"}
                       </strong>
                       {primaryReg.teamMembers && (
-                        <div style={{ fontSize: "0.82rem", color: "#475569", marginTop: "2px" }}>
-                          Members: {primaryReg.teamMembers}
+                        <div style={{ fontSize: "0.88rem", color: "#475569", marginTop: "4px" }}>
+                          Team Members: {primaryReg.teamMembers}
                         </div>
                       )}
                     </div>
                   </div>
                 )}
 
-                {/* Crisp Info Grid */}
+                {/* Full Participant Details Card */}
                 <div
                   style={{
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "18px",
+                    padding: "18px",
                     display: "grid",
-                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                    gap: "10px 14px",
-                    fontSize: "0.86rem",
-                    paddingBottom: "16px",
-                    marginBottom: "16px",
-                    borderBottom: "1px solid #e2e8f0",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                    gap: "16px",
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Mobile</div>
-                    <div style={{ fontWeight: 600, color: "#0f172a" }}>{profilePerson.mobileNumber}</div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Mobile Number</div>
+                    <div style={{ fontSize: "1rem", fontWeight: 700, color: "#0f172a", marginTop: "2px" }}>{profilePerson.mobileNumber}</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Roll No.</div>
-                    <div style={{ fontWeight: 600, color: "#0f172a" }}>{profilePerson.studentId}</div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Roll No. / Student ID</div>
+                    <div style={{ fontSize: "1rem", fontWeight: 700, color: "#0f172a", marginTop: "2px" }}>{profilePerson.studentId}</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Department</div>
-                    <div style={{ fontWeight: 600, color: "#0f172a" }}>{profilePerson.department} · {profilePerson.yearOfStudy}</div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Department &amp; Year</div>
+                    <div style={{ fontSize: "1rem", fontWeight: 700, color: "#0f172a", marginTop: "2px" }}>{profilePerson.department} · {profilePerson.yearOfStudy}</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Email</div>
-                    <div style={{ fontWeight: 600, color: "#0f172a", wordBreak: "break-word" }}>{profilePerson.email}</div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Email Address</div>
+                    <div style={{ fontSize: "0.96rem", fontWeight: 600, color: "#0f172a", marginTop: "2px", wordBreak: "break-word" }}>{profilePerson.email}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Institution</div>
+                    <div style={{ fontSize: "0.96rem", fontWeight: 600, color: "#0f172a", marginTop: "2px" }}>{profilePerson.collegeName}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Attendance Status</div>
+                    <div style={{ fontSize: "0.96rem", fontWeight: 700, color: lookup.attendance ? "#15803d" : "#64748b", marginTop: "2px" }}>
+                      {lookup.attendance
+                        ? `Present (${new Date(lookup.attendance.checkedInAt).toLocaleTimeString()})`
+                        : "Pending Check-In"}
+                    </div>
                   </div>
                 </div>
 
-                {/* Primary Check-In Action */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {/* Additional Tracks if registered for more than 1 */}
+                {lookup.registrations.length > 1 && (
+                  <div
+                    style={{
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "18px",
+                      padding: "18px",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: "10px" }}>
+                      All Registered Tracks ({lookup.registrations.length})
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {lookup.registrations.map((reg) => (
+                        <div
+                          key={reg.registrationId}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "12px",
+                            background: "#f8fafc",
+                            border: "1px solid #e2e8f0",
+                            fontSize: "0.88rem",
+                          }}
+                        >
+                          <strong style={{ color: "#0f172a" }}>{reg.trackTitle}</strong>
+                          <div style={{ color: "#475569", marginTop: "2px" }}>
+                            {reg.registrationId} ·{" "}
+                            {reg.participationType === "team"
+                              ? `Team (${reg.teamSize}${reg.teamName ? ` · ${reg.teamName}` : ""})`
+                              : "Individual (1)"}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Bottom Action Bar */}
+              <div
+                style={{
+                  position: "sticky",
+                  bottom: 0,
+                  zIndex: 2,
+                  background: "#ffffff",
+                  borderTop: "1px solid #e2e8f0",
+                  padding: "14px 20px max(20px, env(safe-area-inset-bottom))",
+                }}
+              >
+                <div style={{ maxWidth: "600px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "10px" }}>
                   {lookup.attendance ? (
                     <button
                       type="button"
@@ -1474,13 +1565,13 @@ export default function AttendanceScannerPanel({
                         alignItems: "center",
                         justifyContent: "center",
                         gap: "8px",
-                        padding: "13px",
-                        borderRadius: "12px",
+                        padding: "14px",
+                        borderRadius: "14px",
                         border: "1px solid #fecaca",
                         background: "#fef2f2",
                         color: "#b91c1c",
                         fontWeight: 700,
-                        fontSize: "0.94rem",
+                        fontSize: "0.96rem",
                         cursor: "pointer",
                       }}
                     >
@@ -1506,17 +1597,17 @@ export default function AttendanceScannerPanel({
                         alignItems: "center",
                         justifyContent: "center",
                         gap: "8px",
-                        padding: "14px",
-                        borderRadius: "12px",
+                        padding: "15px",
+                        borderRadius: "14px",
                         border: "none",
                         background: "#16a34a",
                         color: "#ffffff",
                         fontWeight: 700,
-                        fontSize: "0.96rem",
+                        fontSize: "1rem",
                         cursor: "pointer",
                       }}
                     >
-                      <UserCheck size={18} />
+                      <UserCheck size={19} />
                       <span>
                         {busyAction
                           ? "Saving..."
@@ -1535,30 +1626,30 @@ export default function AttendanceScannerPanel({
                         alignItems: "center",
                         justifyContent: "center",
                         gap: "7px",
-                        padding: "12px 14px",
-                        borderRadius: "12px",
+                        padding: "13px 14px",
+                        borderRadius: "14px",
                         border: "none",
                         background: "#0284c7",
                         color: "#ffffff",
                         fontWeight: 700,
-                        fontSize: "0.9rem",
+                        fontSize: "0.94rem",
                         cursor: "pointer",
                       }}
                     >
-                      <RefreshCw size={15} />
+                      <RefreshCw size={16} />
                       <span>Scan Next QR</span>
                     </button>
                     <button
                       type="button"
                       onClick={closeFullscreenScanner}
                       style={{
-                        padding: "12px 18px",
-                        borderRadius: "12px",
+                        padding: "13px 20px",
+                        borderRadius: "14px",
                         border: "1px solid #cbd5e1",
                         background: "#f8fafc",
                         color: "#0f172a",
                         fontWeight: 600,
-                        fontSize: "0.9rem",
+                        fontSize: "0.94rem",
                         cursor: "pointer",
                       }}
                     >
