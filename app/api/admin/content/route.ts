@@ -12,17 +12,17 @@ const ALLOWED_SECTIONS = new Set<SiteSectionKey>(
 );
 
 export async function GET(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   return NextResponse.json(
-    { content: getSiteContent() },
+    { content: await getSiteContent() },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }
 
 export async function PUT(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -39,7 +39,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Section payload is required." }, { status: 400 });
     }
 
-    const content = saveSiteContentSection(section, body.data);
+    const content = await saveSiteContentSection(section, body.data);
     try {
       revalidatePath("/", "layout");
       revalidatePath("/register");

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   const token = readAdminSessionToken(request);
-  deleteAdminSession(token);
+  await deleteAdminSession(token);
   const response = NextResponse.json(
     { ok: true },
     { status: 200, headers: { "Cache-Control": "no-store" } },

@@ -11,19 +11,19 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
   if (auth.admin.assignedTrackId !== "all") {
     return NextResponse.json({ error: "Chief Admin access required." }, { status: 403 });
   }
   return NextResponse.json(
-    { accounts: listAdminAccounts() },
+    { accounts: await listAdminAccounts() },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }
 
 export async function POST(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
   if (auth.admin.assignedTrackId !== "all") {
     return NextResponse.json({ error: "Chief Admin access required." }, { status: 403 });
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Password must be at least 6 characters." }, { status: 400 });
     }
 
-    const account = createAdminAccount({
+    const account = await createAdminAccount({
       adminId: adminId || undefined,
       name,
       role,
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(
-      { account, accounts: listAdminAccounts() },
+      { account, accounts: await listAdminAccounts() },
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
   if (auth.admin.assignedTrackId !== "all") {
     return NextResponse.json({ error: "Chief Admin access required." }, { status: 403 });
@@ -106,7 +106,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "New password must be at least 6 characters." }, { status: 400 });
     }
 
-    const account = updateAdminAccount({
+    const account = await updateAdminAccount({
       adminId,
       name,
       role,
@@ -116,7 +116,7 @@ export async function PUT(request: Request) {
     });
 
     return NextResponse.json(
-      { account, accounts: listAdminAccounts() },
+      { account, accounts: await listAdminAccounts() },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
@@ -126,7 +126,7 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
   if (auth.admin.assignedTrackId !== "all") {
     return NextResponse.json({ error: "Chief Admin access required." }, { status: 403 });
@@ -138,9 +138,9 @@ export async function DELETE(request: Request) {
     if (!adminId.trim()) {
       return NextResponse.json({ error: "adminId is required." }, { status: 400 });
     }
-    deleteAdminAccount(adminId);
+    await deleteAdminAccount(adminId);
     return NextResponse.json(
-      { ok: true, accounts: listAdminAccounts() },
+      { ok: true, accounts: await listAdminAccounts() },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {

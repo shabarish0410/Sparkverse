@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = verifyAdminCredentials(adminId, password);
+    const admin = await verifyAdminCredentials(adminId, password);
     if (!admin) {
       return NextResponse.json(
         { error: "Invalid coordinator credentials." },
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = createAdminSession(admin.adminId);
+    const session = await createAdminSession(admin.adminId);
     const response = NextResponse.json(
       { admin: { ...admin, passToken: buildCoordPassToken(admin) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },

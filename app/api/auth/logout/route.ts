@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   try {
     const token = readSessionToken(request);
-    deleteSession(token);
+    await deleteSession(token);
   } catch (err) {
     console.error("Logout cleanup failed:", err);
   }

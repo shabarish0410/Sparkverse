@@ -18,14 +18,14 @@ export default async function RegisterPage() {
   let content = DEFAULT_SITE_CONTENT;
   let initialUser: (PublicUser & { passToken?: string }) | null = null;
   try {
-    content = getSiteContent();
+    content = await getSiteContent();
   } catch (err) {
     console.error("RegisterPage getSiteContent fallback:", err);
   }
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    const found = getUserBySessionToken(token);
+    const found = await getUserBySessionToken(token);
     initialUser = found ? { ...found, passToken: buildMemberPassToken(found) } : null;
   } catch (err) {
     console.error("RegisterPage auth lookup fallback:", err);

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   try {
     const token = readSessionToken(request);
-    const user = getUserBySessionToken(token);
+    const user = await getUserBySessionToken(token);
     const withPass = user ? { ...user, passToken: buildMemberPassToken(user) } : null;
     return NextResponse.json({ user: withPass }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (err) {

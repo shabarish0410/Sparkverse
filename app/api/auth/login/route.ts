@@ -28,14 +28,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const user = verifyUserCredentials(parsed.data.memberId, parsed.data.password);
+    const user = await verifyUserCredentials(parsed.data.memberId, parsed.data.password);
     if (!user) {
       return NextResponse.json(
         { error: "Invalid Sparkverse ID / email or password." },
         { status: 401 },
       );
     }
-    const session = createSession(user.userId);
+    const session = await createSession(user.userId);
     const response = NextResponse.json(
       { user: { ...user, passToken: buildMemberPassToken(user) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },

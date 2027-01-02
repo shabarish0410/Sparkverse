@@ -16,7 +16,7 @@ const MAX_BODY_BYTES = 32 * 1024;
 
 export async function GET() {
   try {
-    const stats = getRegistrationStats();
+    const stats = await getRegistrationStats();
     return NextResponse.json(stats, {
       status: 200,
       headers: { "Cache-Control": "no-store" },
@@ -69,10 +69,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const saved = createRegistration(validation.data);
+    const saved = await createRegistration(validation.data);
     let memberId: string | undefined;
     try {
-      const sessionUser = getUserBySessionToken(readSessionToken(request));
+      const sessionUser = await getUserBySessionToken(readSessionToken(request));
       memberId = sessionUser?.memberId;
     } catch {
       // optional member link

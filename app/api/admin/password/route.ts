@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 async function handlePasswordChange(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -36,7 +36,7 @@ async function handlePasswordChange(request: Request) {
       );
     }
 
-    const updated = changeAdminPassword(auth.admin.adminId, currentPassword, newPassword);
+    const updated = await changeAdminPassword(auth.admin.adminId, currentPassword, newPassword);
     return NextResponse.json(
       { ok: true, admin: updated },
       { status: 200, headers: { "Cache-Control": "no-store" } },

@@ -16,7 +16,7 @@ const ALLOWED_MIME_TYPES = new Set([
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export async function POST(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const saved = saveUpload({
+    const saved = await saveUpload({
       filename: filename.slice(0, 120),
       mimeType,
       data: bytes,

@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const token = readSessionToken(request);
-  const user = getUserBySessionToken(token);
+  const user = await getUserBySessionToken(token);
   if (!user) {
     return NextResponse.json({ registrations: [] }, { status: 200 });
   }
 
-  const registrations = getRegistrationsByStudent(user.email, user.studentId).map((reg) => ({
+  const registrations = (await getRegistrationsByStudent(user.email, user.studentId)).map((reg) => ({
     ...reg,
     passToken: buildTaskPassToken({
       registrationId: reg.registrationId,

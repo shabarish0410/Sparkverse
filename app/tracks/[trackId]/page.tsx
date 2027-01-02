@@ -38,7 +38,7 @@ export async function generateMetadata({
   }
   let siteContent = DEFAULT_SITE_CONTENT;
   try {
-    siteContent = getSiteContent();
+    siteContent = await getSiteContent();
   } catch (err) {
     console.error("generateMetadata getSiteContent fallback:", err);
   }
@@ -62,18 +62,18 @@ export default async function TrackDetailPage({
   }
 
   let siteContent = DEFAULT_SITE_CONTENT;
-  let dbCoordinators: ReturnType<typeof listCoordinators> = [];
+  let dbCoordinators: Awaited<ReturnType<typeof listCoordinators>> = [];
   let initialUser: PublicUser | null = null;
   try {
-    siteContent = getSiteContent();
-    dbCoordinators = listCoordinators(trackId);
+    siteContent = await getSiteContent();
+    dbCoordinators = await listCoordinators(trackId);
   } catch (err) {
     console.error("TrackDetailPage DB fallback:", err);
   }
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    initialUser = getUserBySessionToken(token);
+    initialUser = await getUserBySessionToken(token);
   } catch (err) {
     console.error("TrackDetailPage auth lookup fallback:", err);
   }

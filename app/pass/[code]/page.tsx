@@ -54,7 +54,7 @@ export default async function ParticipantPassPage({
   let coordPass: SignedCoordPass | null = null;
 
   try {
-    lookup = lookupParticipantForAttendance(decoded);
+    lookup = await lookupParticipantForAttendance(decoded);
   } catch (err) {
     console.error("ParticipantPassPage lookup fallback:", err);
   }
@@ -136,7 +136,7 @@ export default async function ParticipantPassPage({
     try {
       const cookieStore = await cookies();
       const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-      const sessionUser = getUserBySessionToken(token);
+      const sessionUser = await getUserBySessionToken(token);
       if (sessionUser && sessionUser.memberId.toUpperCase() === decoded.toUpperCase()) {
         lookup = {
           found: true,

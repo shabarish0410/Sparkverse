@@ -16,7 +16,7 @@ const PHONE_CHARS_RE = /^[+\d()\s-]+$/;
 
 export async function PUT(request: Request) {
   const token = readSessionToken(request);
-  const user = getUserBySessionToken(token);
+  const user = await getUserBySessionToken(token);
   if (!user) {
     return NextResponse.json({ error: "Please log in to edit your profile." }, { status: 401 });
   }
@@ -65,7 +65,7 @@ export async function PUT(request: Request) {
       );
     }
 
-    const updated = updateUserProfile(
+    const updated = await updateUserProfile(
       user.userId,
       {
         fullName,
@@ -87,7 +87,7 @@ export async function PUT(request: Request) {
     );
     // Re-issue signed session cookie with updated profile fields so all serverless
     // containers immediately reflect the latest profile without stale token claims.
-    const refreshed = createSession(updated.userId, updated);
+    const refreshed = await createSession(updated.userId, updated);
     attachSessionCookie(request, response, refreshed.token, refreshed.expiresAt);
     return response;
   } catch (err) {

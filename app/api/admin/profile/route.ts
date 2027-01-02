@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export async function PUT(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -30,7 +30,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });
     }
 
-    const updated = updateAdminProfile(
+    const updated = await updateAdminProfile(
       auth.admin.adminId,
       { name, role: role || auth.admin.role, email },
       auth.admin,
@@ -40,7 +40,7 @@ export async function PUT(request: Request) {
       { admin: { ...updated, passToken: buildCoordPassToken(updated) } },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
-    const refreshed = createAdminSession(updated.adminId, updated);
+    const refreshed = await createAdminSession(updated.adminId, updated);
     attachAdminSessionCookie(response, refreshed.token, refreshed.expiresAt, request);
     return response;
   } catch (err) {

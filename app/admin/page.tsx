@@ -26,7 +26,7 @@ export default async function AdminPage() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
-    const found = getAdminBySessionToken(token);
+    const found = await getAdminBySessionToken(token);
     admin = found ? { ...found, passToken: buildCoordPassToken(found) } : null;
   } catch (err) {
     console.error("AdminPage auth check fallback:", err);
@@ -37,17 +37,21 @@ export default async function AdminPage() {
   }
 
   let content: SiteContent = DEFAULT_SITE_CONTENT;
-  let coordinators: ReturnType<typeof listCoordinators> = [];
+  let coordinators: Awaited<ReturnType<typeof listCoordinators>> = [];
   let accounts: PublicAdmin[] = [];
   try {
-    content = getSiteContent();
-    coordinators = listCoordinators();
+    content = await getSiteContent();
+    coordinators = await listCoordinators();
     if (admin.assignedTrackId === "all") {
-      accounts = listAdminAccounts();
+      accounts = await listAdminAccounts();
     }
   } catch (err) {
     console.error("AdminPage data fallback:", err);
   }
+
+  const hasPersistentDb = Boolean(
+    process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DB_URL,
+  );
 
   return (
     <AdminDashboard
@@ -55,9 +59,9 @@ export default async function AdminPage() {
       initialContent={content}
       initialCoordinators={coordinators}
       initialAccounts={accounts}
-      isEphemeralStorage={Boolean(
-        process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
-      )}
+      isEphemeralStorage={
+        !hasPersistentDb && Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+      }
     />
   );
 }

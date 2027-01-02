@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   try {
     const token = readAdminSessionToken(request);
-    const admin = getAdminBySessionToken(token);
+    const admin = await getAdminBySessionToken(token);
     const withPass = admin ? { ...admin, passToken: buildCoordPassToken(admin) } : null;
     return NextResponse.json(
       { admin: withPass },

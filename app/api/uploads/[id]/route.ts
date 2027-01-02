@@ -9,7 +9,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const upload = getUploadById(id);
+  const upload = await getUploadById(id);
 
   if (!upload) {
     return NextResponse.json({ error: "Image not found." }, { status: 404 });

@@ -11,14 +11,14 @@ export default async function HomePage() {
   let content: SiteContent = DEFAULT_SITE_CONTENT;
   let initialUser: (PublicUser & { passToken?: string }) | null = null;
   try {
-    content = getSiteContent();
+    content = await getSiteContent();
   } catch (err) {
     console.error("HomePage getSiteContent fallback:", err);
   }
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    const found = getUserBySessionToken(token);
+    const found = await getUserBySessionToken(token);
     initialUser = found ? { ...found, passToken: buildMemberPassToken(found) } : null;
   } catch (err) {
     console.error("HomePage auth lookup fallback:", err);

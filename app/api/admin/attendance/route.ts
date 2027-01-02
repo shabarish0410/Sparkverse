@@ -11,21 +11,21 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
 
   if (code !== null) {
-    const result = lookupParticipantForAttendance(code);
+    const result = await lookupParticipantForAttendance(code);
     return NextResponse.json(
       { result },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
 
-  const roster = listAttendanceRoster(auth.admin.assignedTrackId);
+  const roster = await listAttendanceRoster(auth.admin.assignedTrackId);
   return NextResponse.json(
     { roster, assignedTrackId: auth.admin.assignedTrackId },
     { status: 200, headers: { "Cache-Control": "no-store" } },
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const attendance = markParticipantAttendance({
+    const attendance = await markParticipantAttendance({
       participantKey,
       memberId: String(body.memberId ?? ""),
       registrationId: String(body.registrationId ?? ""),
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(
-      { attendance, roster: listAttendanceRoster(auth.admin.assignedTrackId) },
+      { attendance, roster: await listAttendanceRoster(auth.admin.assignedTrackId) },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   const url = new URL(request.url);
@@ -83,9 +83,9 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "participantKey is required." }, { status: 400 });
   }
 
-  unmarkParticipantAttendance(participantKey);
+  await unmarkParticipantAttendance(participantKey);
   return NextResponse.json(
-    { ok: true, roster: listAttendanceRoster(auth.admin.assignedTrackId) },
+    { ok: true, roster: await listAttendanceRoster(auth.admin.assignedTrackId) },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }

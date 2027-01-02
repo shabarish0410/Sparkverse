@@ -28,8 +28,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const user = createUser(parsed.data);
-    const session = createSession(user.userId);
+    const user = await createUser(parsed.data);
+    const session = await createSession(user.userId);
     const response = NextResponse.json(
       { user: { ...user, passToken: buildMemberPassToken(user) } },
       { status: 201, headers: { "Cache-Control": "no-store" } },

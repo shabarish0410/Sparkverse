@@ -56,9 +56,11 @@ export function clearAdminSessionCookie(response: NextResponse, request: Request
   });
 }
 
-export function requireAdmin(request: Request): { admin: PublicAdmin } | { errorResponse: NextResponse } {
+export async function requireAdmin(
+  request: Request,
+): Promise<{ admin: PublicAdmin } | { errorResponse: NextResponse }> {
   const token = readAdminSessionToken(request);
-  const admin = getAdminBySessionToken(token);
+  const admin = await getAdminBySessionToken(token);
   if (!admin) {
     return {
       errorResponse: NextResponse.json(

@@ -7,10 +7,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
-  const coordinators = listCoordinators();
+  const coordinators = await listCoordinators();
   return NextResponse.json(
     { coordinators },
     { status: 200, headers: { "Cache-Control": "no-store" } },
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const coordinator = upsertCoordinator({
+    const coordinator = await upsertCoordinator({
       id: body.id,
       trackId: body.trackId || "all",
       name: body.name,
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { coordinator, coordinators: listCoordinators() },
+      { coordinator, coordinators: await listCoordinators() },
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -75,7 +75,7 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
   try {
@@ -84,7 +84,7 @@ export async function DELETE(request: Request) {
     if (!id.trim()) {
       return NextResponse.json({ error: "Coordinator id is required." }, { status: 400 });
     }
-    const deleted = deleteCoordinator(id.trim());
+    const deleted = await deleteCoordinator(id.trim());
     if (!deleted) {
       return NextResponse.json(
         { error: "Coordinator not found on this server instance. Reload the list and try again." },
@@ -98,7 +98,7 @@ export async function DELETE(request: Request) {
       // ignore
     }
     return NextResponse.json(
-      { ok: true, coordinators: listCoordinators() },
+      { ok: true, coordinators: await listCoordinators() },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

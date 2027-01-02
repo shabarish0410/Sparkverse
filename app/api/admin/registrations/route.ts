@@ -6,10 +6,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = requireAdmin(request);
+  const auth = await requireAdmin(request);
   if ("errorResponse" in auth) return auth.errorResponse;
 
-  const registrations = listAllRegistrations(auth.admin.assignedTrackId);
+  const registrations = await listAllRegistrations(auth.admin.assignedTrackId);
   return NextResponse.json(
     { registrations, assignedTrackId: auth.admin.assignedTrackId },
     { status: 200, headers: { "Cache-Control": "no-store" } },

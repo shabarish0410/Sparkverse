@@ -1,311 +1,134 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Pool } from "pg";
+import { mergeSiteContent, type SiteContent, type SiteSectionKey } from "@/lib/cms";
 import type { NormalizedRegistration } from "./registration-validation";
 
-const SCHEMA_VERSION = 4;
-
-const globalForDb = globalThis as unknown as {
-  __sparkverseDb?: DatabaseSync;
-  __sparkverseDbPath?: string;
-  __sparkverseSchemaVersion?: number;
+const globalForPg = globalThis as unknown as {
+  __sparkversePgPool?: Pool;
+  __sparkversePgInit?: Promise<void>;
 };
 
-function resolveDbPath(): string {
-  if (
-    process.env.VERCEL ||
-    process.env.AWS_LAMBDA_FUNCTION_NAME ||
-    process.cwd().startsWith("/var/task")
-  ) {
-    return path.join(os.tmpdir(), "sparkverse-registrations.sqlite");
+function getPool(): Pool {
+  if (globalForPg.__sparkversePgPool) {
+    return globalForPg.__sparkversePgPool;
   }
-  if (process.env.SPARKVERSE_DB_PATH) {
-    return path.resolve(process.env.SPARKVERSE_DB_PATH);
+  const connectionString =
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.SUPABASE_DB_URL;
+
+  if (!connectionString) {
+    throw new Error(
+      "Missing DATABASE_URL environment variable. Configure your Supabase Postgres connection string.",
+    );
   }
-  const localDir = path.join(process.cwd(), "data");
+
+  const isLocal =
+    connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
+
+  const pool = new Pool({
+    connectionString,
+    ssl: isLocal ? undefined : { rejectUnauthorized: false },
+    max: 5,
+    idleTimeoutMillis: 15_000,
+    connectionTimeoutMillis: 10_000,
+  });
+
+  globalForPg.__sparkversePgPool = pool;
+  return pool;
+}
+
+async function query<T extends Record<string, unknown> = Record<string, unknown>>(
+  text: string,
+  params?: unknown[],
+): Promise<{ rows: T[]; rowCount: number | null }> {
+  const pool = getPool();
+  const res = await pool.query(text, params);
+  return { rows: res.rows as T[], rowCount: res.rowCount };
+}
+
+function toIso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  return value ? String(value) : "";
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
   try {
-    fs.mkdirSync(localDir, { recursive: true });
-    fs.accessSync(localDir, fs.constants.W_OK);
-    return path.join(localDir, "sparkverse-registrations.sqlite");
+    const derived = crypto.scryptSync(password, salt, 64);
+    const keyBuf = Buffer.from(keyHex, "hex");
+    if (derived.length !== keyBuf.length) return false;
+    return crypto.timingSafeEqual(derived, keyBuf);
   } catch {
-    return path.join(os.tmpdir(), "sparkverse-registrations.sqlite");
+    return false;
   }
 }
 
-function initDatabase(): DatabaseSync {
-  const dbPath = resolveDbPath();
-  if (
-    globalForDb.__sparkverseDb &&
-    globalForDb.__sparkverseDbPath === dbPath &&
-    globalForDb.__sparkverseSchemaVersion === SCHEMA_VERSION
-  ) {
-    return globalForDb.__sparkverseDb;
+function hashSessionToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function generateRegistrationId(): string {
+  const year = new Date().getFullYear();
+  const token = crypto.randomBytes(4).toString("hex").toUpperCase();
+  return `SV-${year}-${token}`;
+}
+
+async function nextMemberId(): Promise<string> {
+  const res = await query<{ member_id: string }>(
+    `SELECT member_id FROM public.users WHERE member_id LIKE 'SV27%'`,
+  );
+  let maxNum = 0;
+  for (const row of res.rows) {
+    const tail = String(row.member_id ?? "").slice(4);
+    const n = Number.parseInt(tail, 10);
+    if (Number.isFinite(n) && n > maxNum) maxNum = n;
   }
+  return `SV27${String(maxNum + 1).padStart(3, "0")}`;
+}
 
-  const dir = path.dirname(dbPath);
-  fs.mkdirSync(dir, { recursive: true });
-
-  const db =
-    globalForDb.__sparkverseDb && globalForDb.__sparkverseDbPath === dbPath
-      ? globalForDb.__sparkverseDb
-      : new DatabaseSync(dbPath);
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS registrations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      registration_id TEXT NOT NULL UNIQUE,
-      full_name TEXT NOT NULL,
-      college_name TEXT NOT NULL,
-      department TEXT NOT NULL,
-      year_of_study TEXT NOT NULL,
-      student_id TEXT NOT NULL,
-      student_id_key TEXT NOT NULL,
-      college_key TEXT NOT NULL,
-      email TEXT NOT NULL,
-      email_key TEXT NOT NULL,
-      mobile_number TEXT NOT NULL,
-      track_id TEXT NOT NULL,
-      track_title TEXT NOT NULL,
-      participation_type TEXT NOT NULL CHECK(participation_type IN ('individual', 'team')),
-      team_size INTEGER NOT NULL DEFAULT 1,
-      team_name TEXT,
-      team_members TEXT,
-      previous_experience TEXT,
-      relevant_skills TEXT NOT NULL,
-      motivation TEXT NOT NULL,
-      additional_info TEXT,
-      accepted_terms INTEGER NOT NULL CHECK(accepted_terms = 1),
-      declaration_accurate INTEGER NOT NULL CHECK(declaration_accurate = 1),
-      created_at TEXT NOT NULL,
-      UNIQUE(email_key, track_id),
-      UNIQUE(college_key, student_id_key, track_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_registrations_track ON registrations(track_id);
-
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id TEXT NOT NULL UNIQUE,
-      member_id TEXT UNIQUE,
-      full_name TEXT NOT NULL,
-      email TEXT NOT NULL,
-      email_key TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      college_name TEXT NOT NULL DEFAULT '',
-      department TEXT NOT NULL,
-      year_of_study TEXT NOT NULL,
-      student_id TEXT NOT NULL,
-      mobile_number TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-
-    CREATE TABLE IF NOT EXISTS admins (
-      admin_id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      role TEXT NOT NULL,
-      email TEXT NOT NULL,
-      password_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS admin_sessions (
-      token_hash TEXT PRIMARY KEY,
-      admin_id TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (admin_id) REFERENCES admins(admin_id) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions(admin_id);
-
-    CREATE TABLE IF NOT EXISTS coordinators (
-      id TEXT PRIMARY KEY,
-      track_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      role TEXT NOT NULL,
-      association TEXT NOT NULL,
-      phone TEXT NOT NULL,
-      email TEXT NOT NULL,
-      photo_url TEXT NOT NULL,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_coordinators_track ON coordinators(track_id);
-
-    CREATE TABLE IF NOT EXISTS site_content (
-      section_key TEXT PRIMARY KEY,
-      data_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS uploads (
-      id TEXT PRIMARY KEY,
-      filename TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      data BLOB NOT NULL,
-      size_bytes INTEGER NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS attendance (
-      id TEXT PRIMARY KEY,
-      participant_key TEXT NOT NULL UNIQUE,
-      member_id TEXT NOT NULL,
-      registration_id TEXT NOT NULL,
-      full_name TEXT NOT NULL,
-      track_id TEXT NOT NULL,
-      checked_in_by TEXT NOT NULL,
-      checked_in_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_attendance_member ON attendance(member_id);
-  `);
-
-  const adminCols = db.prepare("PRAGMA table_info(admins)").all() as Array<{ name: string }>;
-  if (!adminCols.some((c) => c.name === "assigned_track_id")) {
-    db.exec("ALTER TABLE admins ADD COLUMN assigned_track_id TEXT NOT NULL DEFAULT 'all';");
-  }
-
-  const existingAdmin = db.prepare("SELECT admin_id FROM admins WHERE admin_id = 'COORD-01' LIMIT 1").get();
-  if (!existingAdmin) {
-    const defaultPassword = process.env.SPARKVERSE_ADMIN_PASSWORD || "SparkAdmin@2027";
-    db.prepare(
-      `INSERT INTO admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      "COORD-01",
-      "Lead Coordinator",
-      "Chief Event Coordinator",
-      "coordinator@sparkverse.edu",
-      hashPassword(defaultPassword),
-      "all",
-      new Date().toISOString(),
-    );
-  }
-
-  const existingInno = db.prepare("SELECT admin_id FROM admins WHERE admin_id = 'COORD-INNO-01' LIMIT 1").get();
-  if (!existingInno) {
-    const innoPassword = process.env.SPARKVERSE_INNO_PASSWORD || "SparkInno@2027";
-    db.prepare(
-      `INSERT INTO admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      "COORD-INNO-01",
-      "Innovation Coordinator",
-      "Innovation & Problem Solving Coordinator",
-      "innovation.coord@sparkverse.edu",
-      hashPassword(innoPassword),
-      "innovation",
-      new Date().toISOString(),
-    );
-  }
-
-  // Safe migration for team_size on registrations
-  const regCols = db.prepare("PRAGMA table_info(registrations)").all() as Array<{ name: string }>;
-  if (!regCols.some((c) => c.name === "team_size")) {
-    db.exec("ALTER TABLE registrations ADD COLUMN team_size INTEGER NOT NULL DEFAULT 1;");
-  }
-
-  // Safe migration: allow registering for multiple tracks with the same email / roll number
-  const regTableRow = db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'registrations' LIMIT 1")
-    .get() as { sql?: string } | undefined;
-  const regSql = (regTableRow?.sql ?? "").replace(/\s+/g, " ").toLowerCase();
-  if (regSql && !regSql.includes("unique(email_key, track_id)") && !regSql.includes("unique (email_key, track_id)")) {
-    db.exec("BEGIN;");
+async function ensureSeeded(): Promise<void> {
+  if (globalForPg.__sparkversePgInit) return globalForPg.__sparkversePgInit;
+  const task = (async () => {
     try {
-      db.exec(`
-        CREATE TABLE registrations_v4 (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          registration_id TEXT NOT NULL UNIQUE,
-          full_name TEXT NOT NULL,
-          college_name TEXT NOT NULL,
-          department TEXT NOT NULL,
-          year_of_study TEXT NOT NULL,
-          student_id TEXT NOT NULL,
-          student_id_key TEXT NOT NULL,
-          college_key TEXT NOT NULL,
-          email TEXT NOT NULL,
-          email_key TEXT NOT NULL,
-          mobile_number TEXT NOT NULL,
-          track_id TEXT NOT NULL,
-          track_title TEXT NOT NULL,
-          participation_type TEXT NOT NULL CHECK(participation_type IN ('individual', 'team')),
-          team_size INTEGER NOT NULL DEFAULT 1,
-          team_name TEXT,
-          team_members TEXT,
-          previous_experience TEXT,
-          relevant_skills TEXT NOT NULL,
-          motivation TEXT NOT NULL,
-          additional_info TEXT,
-          accepted_terms INTEGER NOT NULL CHECK(accepted_terms = 1),
-          declaration_accurate INTEGER NOT NULL CHECK(declaration_accurate = 1),
-          created_at TEXT NOT NULL,
-          UNIQUE(email_key, track_id),
-          UNIQUE(college_key, student_id_key, track_id)
-        );
-        INSERT OR IGNORE INTO registrations_v4 (
-          id, registration_id, full_name, college_name, department, year_of_study,
-          student_id, student_id_key, college_key, email, email_key, mobile_number,
-          track_id, track_title, participation_type, team_size, team_name, team_members,
-          previous_experience, relevant_skills, motivation, additional_info,
-          accepted_terms, declaration_accurate, created_at
-        )
-        SELECT
-          id, registration_id, full_name, college_name, department, year_of_study,
-          student_id, student_id_key, college_key, email, email_key, mobile_number,
-          track_id, track_title, participation_type, COALESCE(team_size, 1), team_name, team_members,
-          previous_experience, relevant_skills, motivation, additional_info,
-          accepted_terms, declaration_accurate, created_at
-        FROM registrations;
-        DROP TABLE registrations;
-        ALTER TABLE registrations_v4 RENAME TO registrations;
-        CREATE INDEX IF NOT EXISTS idx_registrations_track ON registrations(track_id);
-      `);
-      db.exec("COMMIT;");
-    } catch (migrationErr) {
-      db.exec("ROLLBACK;");
-      console.error("registrations_v4 migration failed:", migrationErr);
+      const defaultPw = process.env.SPARKVERSE_ADMIN_PASSWORD || "SparkAdmin@2027";
+      await query(
+        `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (admin_id) DO NOTHING`,
+        ["COORD-01", "Lead Coordinator", "Chief Event Coordinator", "coordinator@sparkverse.edu", hashPassword(defaultPw), "all"],
+      );
+      const innoPw = process.env.SPARKVERSE_INNO_PASSWORD || "SparkInno@2027";
+      await query(
+        `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (admin_id) DO NOTHING`,
+        ["COORD-INNO-01", "Innovation Coordinator", "Innovation & Problem Solving Coordinator", "innovation.coord@sparkverse.edu", hashPassword(innoPw), "innovation"],
+      );
+    } catch (err) {
+      globalForPg.__sparkversePgInit = undefined;
+      console.error("ensureSeeded warning:", err);
     }
-  }
-
-  // Safe migration for any existing users table created before member_id existed
-  const userCols = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
-  if (!userCols.some((c) => c.name === "member_id")) {
-    db.exec("ALTER TABLE users ADD COLUMN member_id TEXT;");
-  }
-  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_member_id ON users(member_id);");
-
-  const unnumbered = db
-    .prepare("SELECT id FROM users WHERE member_id IS NULL OR member_id = '' ORDER BY id ASC")
-    .all() as Array<{ id: number }>;
-  if (unnumbered.length > 0) {
-    const updateMember = db.prepare("UPDATE users SET member_id = ? WHERE id = ?");
-    for (const row of unnumbered) {
-      updateMember.run(nextMemberId(db), row.id);
-    }
-  }
-
-  globalForDb.__sparkverseDb = db;
-  globalForDb.__sparkverseDbPath = dbPath;
-  globalForDb.__sparkverseSchemaVersion = SCHEMA_VERSION;
-  return db;
+  })();
+  globalForPg.__sparkversePgInit = task;
+  return task;
 }
+
+// =========================================================================
+// Errors & Shared Types
+// =========================================================================
 
 export class DuplicateRegistrationError extends Error {
-  public readonly field: "email" | "studentId";
-
+  field: "email" | "studentId";
   constructor(field: "email" | "studentId", message: string) {
     super(message);
     this.name = "DuplicateRegistrationError";
@@ -350,162 +173,95 @@ export type NewUserInput = {
   fullName: string;
   email: string;
   password: string;
-  collegeName?: string;
   department: string;
   yearOfStudy: string;
   studentId: string;
+  collegeName?: string;
   mobileNumber?: string;
 };
 
-function nextMemberId(db: DatabaseSync): string {
-  const row = db
-    .prepare(
-      "SELECT MAX(CAST(SUBSTR(member_id, 5) AS INTEGER)) AS max_num FROM users WHERE member_id LIKE 'SV27%'",
-    )
-    .get() as { max_num: number | null } | undefined;
-  const nextNum = Math.max(0, Number(row?.max_num ?? 0)) + 1;
-  return `SV27${String(nextNum).padStart(3, "0")}`;
-}
-
-function generateRegistrationId(): string {
-  const year = new Date().getUTCFullYear();
-  const token = crypto.randomBytes(4).toString("hex").toUpperCase();
-  return `SV-${year}-${token}`;
-}
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
-}
-
-function verifyPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split(":");
-  if (parts.length !== 2) return false;
-  const [salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
-  const expected = Buffer.from(expectedHex, "hex");
-  const actual = crypto.scryptSync(password, salt, expected.length);
-  if (expected.length !== actual.length) return false;
-  return crypto.timingSafeEqual(expected, actual);
-}
-
-function hashSessionToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
-
-function mapUserRow(row: {
-  user_id: string;
-  member_id: string;
-  full_name: string;
-  email: string;
-  college_name: string;
-  department: string;
-  year_of_study: string;
-  student_id: string;
-  mobile_number: string;
-  created_at: string;
-}): PublicUser {
+function mapUserRow(row: Record<string, unknown>): PublicUser {
   return {
-    userId: row.user_id,
-    memberId: row.member_id,
-    fullName: row.full_name,
-    email: row.email,
-    collegeName: row.college_name,
-    department: row.department,
-    yearOfStudy: row.year_of_study,
-    studentId: row.student_id,
-    mobileNumber: row.mobile_number,
-    createdAt: row.created_at,
+    userId: String(row.user_id ?? ""),
+    memberId: String(row.member_id ?? ""),
+    fullName: String(row.full_name ?? ""),
+    email: String(row.email ?? ""),
+    collegeName: String(row.college_name ?? ""),
+    department: String(row.department ?? ""),
+    yearOfStudy: String(row.year_of_study ?? ""),
+    studentId: String(row.student_id ?? ""),
+    mobileNumber: String(row.mobile_number ?? ""),
+    createdAt: toIso(row.created_at),
   };
 }
 
-export function createRegistration(data: NormalizedRegistration): StoredRegistrationSummary {
-  const db = initDatabase();
+// =========================================================================
+// Registrations (Multi-track per email / roll number allowed)
+// =========================================================================
 
-  const existingByEmail = db
-    .prepare("SELECT registration_id FROM registrations WHERE email_key = ? AND track_id = ? LIMIT 1")
-    .get(data.emailKey, data.trackId) as { registration_id: string } | undefined;
-
-  if (existingByEmail) {
+export async function createRegistration(
+  data: NormalizedRegistration,
+): Promise<StoredRegistrationSummary> {
+  const existingEmail = await query(
+    `SELECT registration_id FROM public.registrations WHERE email_key = $1 AND track_id = $2 LIMIT 1`,
+    [data.emailKey, data.trackId],
+  );
+  if (existingEmail.rows.length > 0) {
     throw new DuplicateRegistrationError(
       "email",
       `You are already registered for ${data.trackTitle} with this email address.`,
     );
   }
 
-  const existingByStudent = db
-    .prepare(
-      "SELECT registration_id FROM registrations WHERE college_key = ? AND student_id_key = ? AND track_id = ? LIMIT 1",
-    )
-    .get(data.collegeKey, data.studentIdKey, data.trackId) as { registration_id: string } | undefined;
-
-  if (existingByStudent) {
+  const existingStudent = await query(
+    `SELECT registration_id FROM public.registrations WHERE college_key = $1 AND student_id_key = $2 AND track_id = $3 LIMIT 1`,
+    [data.collegeKey, data.studentIdKey, data.trackId],
+  );
+  if (existingStudent.rows.length > 0) {
     throw new DuplicateRegistrationError(
       "studentId",
       `This roll number / student ID is already registered for ${data.trackTitle}.`,
     );
   }
 
-  const insert = db.prepare(`
-    INSERT INTO registrations (
-      registration_id,
-      full_name,
-      college_name,
-      department,
-      year_of_study,
-      student_id,
-      student_id_key,
-      college_key,
-      email,
-      email_key,
-      mobile_number,
-      track_id,
-      track_title,
-      participation_type,
-      team_size,
-      team_name,
-      team_members,
-      previous_experience,
-      relevant_skills,
-      motivation,
-      additional_info,
-      accepted_terms,
-      declaration_accurate,
-      created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
   const submittedAt = new Date().toISOString();
-
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const registrationId = generateRegistrationId();
     try {
-      insert.run(
-        registrationId,
-        data.fullName,
-        data.collegeName,
-        data.department,
-        data.yearOfStudy,
-        data.studentId,
-        data.studentIdKey,
-        data.collegeKey,
-        data.email,
-        data.emailKey,
-        data.mobileNumber,
-        data.trackId,
-        data.trackTitle,
-        data.participationType,
-        data.teamSize,
-        data.teamName,
-        data.teamMembers,
-        data.previousExperience,
-        data.relevantSkills,
-        data.motivation,
-        data.additionalInfo,
-        data.acceptedTerms ? 1 : 0,
-        data.declarationAccurate ? 1 : 0,
-        submittedAt,
+      await query(
+        `INSERT INTO public.registrations (
+           registration_id, full_name, college_name, department, year_of_study,
+           student_id, student_id_key, college_key, email, email_key, mobile_number,
+           track_id, track_title, participation_type, team_size, team_name, team_members,
+           previous_experience, relevant_skills, motivation, additional_info,
+           accepted_terms, declaration_accurate, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [
+          registrationId,
+          data.fullName,
+          data.collegeName,
+          data.department,
+          data.yearOfStudy,
+          data.studentId,
+          data.studentIdKey,
+          data.collegeKey,
+          data.email,
+          data.emailKey,
+          data.mobileNumber,
+          data.trackId,
+          data.trackTitle,
+          data.participationType,
+          data.teamSize,
+          data.teamName,
+          data.teamMembers,
+          data.previousExperience,
+          data.relevantSkills,
+          data.motivation,
+          data.additionalInfo,
+          data.acceptedTerms ? 1 : 0,
+          data.declarationAccurate ? 1 : 0,
+          submittedAt,
+        ],
       );
 
       return {
@@ -521,58 +277,55 @@ export function createRegistration(data: NormalizedRegistration): StoredRegistra
         submittedAt,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (
-        message.includes("UNIQUE constraint failed: registrations.email_key, registrations.track_id") ||
-        message.includes("UNIQUE constraint failed: registrations.email_key")
-      ) {
+      const code = (err as { code?: string }).code;
+      const detail = String((err as { detail?: string; message?: string }).detail || (err as { message?: string }).message || "");
+      if (code === "23505") {
+        if (detail.includes("registration_id") && attempt < 4) continue;
+        if (detail.includes("student_id")) {
+          throw new DuplicateRegistrationError(
+            "studentId",
+            `This roll number / student ID is already registered for ${data.trackTitle}.`,
+          );
+        }
         throw new DuplicateRegistrationError(
           "email",
           `You are already registered for ${data.trackTitle} with this email address.`,
         );
       }
-      if (
-        message.includes("UNIQUE constraint failed: registrations.college_key, registrations.student_id_key, registrations.track_id") ||
-        message.includes("UNIQUE constraint failed: registrations.college_key, registrations.student_id_key")
-      ) {
-        throw new DuplicateRegistrationError(
-          "studentId",
-          `This roll number / student ID is already registered for ${data.trackTitle}.`,
-        );
-      }
-      if (message.includes("UNIQUE constraint failed: registrations.registration_id") && attempt < 4) {
-        continue;
-      }
       throw err;
     }
   }
-
   throw new Error("Could not generate a unique registration ID.");
 }
 
-export function getRegistrationStats(): { total: number; byTrack: Record<string, number> } {
-  const db = initDatabase();
-  const totalRow = db.prepare("SELECT COUNT(*) as total FROM registrations").get() as { total: number };
-  const rows = db
-    .prepare("SELECT track_id, COUNT(*) as count FROM registrations GROUP BY track_id")
-    .all() as Array<{ track_id: string; count: number }>;
-
+export async function getRegistrationStats(): Promise<{
+  total: number;
+  byTrack: Record<string, number>;
+}> {
+  const totalRes = await query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM public.registrations`,
+  );
+  const rowsRes = await query<{ track_id: string; count: number }>(
+    `SELECT track_id, COUNT(*)::int AS count FROM public.registrations GROUP BY track_id`,
+  );
   const byTrack: Record<string, number> = {};
-  for (const row of rows) {
+  for (const row of rowsRes.rows) {
     byTrack[row.track_id] = Number(row.count);
   }
-  return { total: Number(totalRow.total), byTrack };
+  return { total: Number(totalRes.rows[0]?.total ?? 0), byTrack };
 }
 
-export function createUser(input: NewUserInput): PublicUser {
-  const db = initDatabase();
+// =========================================================================
+// Student Users & Sessions
+// =========================================================================
+
+export async function createUser(input: NewUserInput): Promise<PublicUser> {
   const emailKey = input.email.toLowerCase();
-
-  const existing = db
-    .prepare("SELECT user_id FROM users WHERE email_key = ? LIMIT 1")
-    .get(emailKey) as { user_id: string } | undefined;
-
-  if (existing) {
+  const existing = await query(
+    `SELECT user_id FROM public.users WHERE email_key = $1 LIMIT 1`,
+    [emailKey],
+  );
+  if (existing.rows.length > 0) {
     throw new DuplicateUserError();
   }
 
@@ -582,39 +335,28 @@ export function createUser(input: NewUserInput): PublicUser {
   const collegeName = input.collegeName ?? "";
   const mobileNumber = input.mobileNumber ?? "";
 
-  const insert = db.prepare(`
-    INSERT INTO users (
-      user_id,
-      member_id,
-      full_name,
-      email,
-      email_key,
-      password_hash,
-      college_name,
-      department,
-      year_of_study,
-      student_id,
-      mobile_number,
-      created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const memberId = nextMemberId(db);
+    const memberId = await nextMemberId();
     try {
-      insert.run(
-        userId,
-        memberId,
-        input.fullName,
-        input.email,
-        emailKey,
-        passwordHash,
-        collegeName,
-        input.department,
-        input.yearOfStudy,
-        input.studentId,
-        mobileNumber,
-        createdAt,
+      await query(
+        `INSERT INTO public.users (
+           user_id, member_id, full_name, email, email_key, password_hash,
+           college_name, department, year_of_study, student_id, mobile_number, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          userId,
+          memberId,
+          input.fullName,
+          input.email,
+          emailKey,
+          passwordHash,
+          collegeName,
+          input.department,
+          input.yearOfStudy,
+          input.studentId,
+          mobileNumber,
+          createdAt,
+        ],
       );
 
       return {
@@ -630,55 +372,35 @@ export function createUser(input: NewUserInput): PublicUser {
         createdAt,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("UNIQUE constraint failed: users.email_key")) {
-        throw new DuplicateUserError();
-      }
-      if (
-        (message.includes("UNIQUE constraint failed: users.member_id") ||
-          message.includes("idx_users_member_id")) &&
-        attempt < 5
-      ) {
-        continue;
+      const code = (err as { code?: string }).code;
+      const detail = String((err as { detail?: string; message?: string }).detail || (err as { message?: string }).message || "");
+      if (code === "23505") {
+        if (detail.includes("email_key")) throw new DuplicateUserError();
+        if (detail.includes("member_id") && attempt < 5) continue;
       }
       throw err;
     }
   }
-
   throw new Error("Could not generate a unique Sparkverse ID.");
 }
 
-export function verifyUserCredentials(identifier: string, password: string): PublicUser | null {
-  const db = initDatabase();
+export async function verifyUserCredentials(
+  identifier: string,
+  password: string,
+): Promise<PublicUser | null> {
   const trimmed = identifier.trim();
   const isEmail = trimmed.includes("@");
-
-  const row = db
-    .prepare(
-      isEmail
-        ? `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
-           FROM users WHERE LOWER(email_key) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1`
-        : `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
-           FROM users WHERE UPPER(member_id) = UPPER(?) LIMIT 1`,
-    )
-    .get(isEmail ? trimmed.toLowerCase() : trimmed.toUpperCase(), ...(isEmail ? [trimmed.toLowerCase()] : [])) as
-    | {
-        user_id: string;
-        member_id: string;
-        full_name: string;
-        email: string;
-        password_hash: string;
-        college_name: string;
-        department: string;
-        year_of_study: string;
-        student_id: string;
-        mobile_number: string;
-        created_at: string;
-      }
-    | undefined;
-
+  const res = await query(
+    isEmail
+      ? `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
+         FROM public.users WHERE LOWER(email_key) = LOWER($1) OR LOWER(email) = LOWER($1) LIMIT 1`
+      : `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
+         FROM public.users WHERE UPPER(member_id) = UPPER($1) LIMIT 1`,
+    [isEmail ? trimmed.toLowerCase() : trimmed.toUpperCase()],
+  );
+  const row = res.rows[0];
   if (!row) return null;
-  if (!verifyPassword(password, row.password_hash)) return null;
+  if (!verifyPassword(password, String(row.password_hash ?? ""))) return null;
   return mapUserRow(row);
 }
 
@@ -730,35 +452,23 @@ function verifyStatelessSession<T extends { kind?: string; exp?: number }>(
   }
 }
 
-export function createSession(
+export async function createSession(
   userId: string,
   fallbackUser?: PublicUser,
-): { token: string; expiresAt: string } {
-  const db = initDatabase();
+): Promise<{ token: string; expiresAt: string }> {
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
 
-  const userRow = db
-    .prepare(
+  let user: PublicUser | null = fallbackUser ?? null;
+  if (!user) {
+    const res = await query(
       `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
-       FROM users WHERE user_id = ? LIMIT 1`,
-    )
-    .get(userId) as
-    | {
-        user_id: string;
-        member_id: string;
-        full_name: string;
-        email: string;
-        college_name: string;
-        department: string;
-        year_of_study: string;
-        student_id: string;
-        mobile_number: string;
-        created_at: string;
-      }
-    | undefined;
+       FROM public.users WHERE user_id = $1 LIMIT 1`,
+      [userId],
+    );
+    if (res.rows[0]) user = mapUserRow(res.rows[0]);
+  }
 
-  const user = fallbackUser ?? (userRow ? mapUserRow(userRow) : null);
   const token = user
     ? signStatelessSession({
         kind: "user",
@@ -770,10 +480,11 @@ export function createSession(
   const tokenHash = hashSessionToken(token);
 
   try {
-    db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(createdAt.toISOString());
-    db.prepare(
-      "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-    ).run(tokenHash, userId, expiresAt.toISOString(), createdAt.toISOString());
+    await query(`DELETE FROM public.sessions WHERE expires_at < now()`);
+    await query(
+      `INSERT INTO public.sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)`,
+      [tokenHash, userId, expiresAt.toISOString(), createdAt.toISOString()],
+    );
   } catch (err) {
     console.error("createSession DB write warning:", err);
   }
@@ -781,45 +492,29 @@ export function createSession(
   return { token, expiresAt: expiresAt.toISOString() };
 }
 
-export function getUserBySessionToken(token: string | null | undefined): PublicUser | null {
+export async function getUserBySessionToken(
+  token: string | null | undefined,
+): Promise<PublicUser | null> {
   if (!token || token.length < 20) return null;
-  const nowIso = new Date().toISOString();
-
   try {
-    const db = initDatabase();
     const tokenHash = hashSessionToken(token);
-    const row = db
-      .prepare(
-        `SELECT u.user_id, u.member_id, u.full_name, u.email, u.college_name, u.department, u.year_of_study, u.student_id, u.mobile_number, u.created_at, s.expires_at
-         FROM sessions s
-         JOIN users u ON u.user_id = s.user_id
-         WHERE s.token_hash = ? LIMIT 1`,
-      )
-      .get(tokenHash) as
-      | {
-          user_id: string;
-          member_id: string;
-          full_name: string;
-          email: string;
-          college_name: string;
-          department: string;
-          year_of_study: string;
-          student_id: string;
-          mobile_number: string;
-          created_at: string;
-          expires_at: string;
-        }
-      | undefined;
-
+    const res = await query(
+      `SELECT u.user_id, u.member_id, u.full_name, u.email, u.college_name, u.department, u.year_of_study, u.student_id, u.mobile_number, u.created_at, s.expires_at
+       FROM public.sessions s
+       JOIN public.users u ON u.user_id = s.user_id
+       WHERE s.token_hash = $1 LIMIT 1`,
+      [tokenHash],
+    );
+    const row = res.rows[0];
     if (row) {
-      if (row.expires_at < nowIso) {
-        db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+      if (new Date(toIso(row.expires_at)).getTime() <= Date.now()) {
+        await query(`DELETE FROM public.sessions WHERE token_hash = $1`, [tokenHash]);
         return null;
       }
       return mapUserRow(row);
     }
   } catch {
-    // Fall through to stateless HMAC verification
+    // fallback to signed session verification
   }
 
   const verified = verifyStatelessSession<{ kind?: string; exp?: number; data?: PublicUser }>(
@@ -829,13 +524,12 @@ export function getUserBySessionToken(token: string | null | undefined): PublicU
   return verified?.data ?? null;
 }
 
-export function deleteSession(token: string | null | undefined): void {
+export async function deleteSession(token: string | null | undefined): Promise<void> {
   if (!token) return;
-  const db = initDatabase();
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashSessionToken(token));
+  await query(`DELETE FROM public.sessions WHERE token_hash = $1`, [hashSessionToken(token)]);
 }
 
-export function updateUserProfile(
+export async function updateUserProfile(
   userId: string,
   input: {
     fullName: string;
@@ -849,43 +543,20 @@ export function updateUserProfile(
     newPassword?: string;
   },
   sessionUser?: PublicUser,
-): PublicUser {
-  const db = initDatabase();
-  const current = db
-    .prepare(
-      `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
-       FROM users WHERE user_id = ? LIMIT 1`,
-    )
-    .get(userId) as
-    | {
-        user_id: string;
-        member_id: string;
-        full_name: string;
-        email: string;
-        password_hash: string;
-        college_name: string;
-        department: string;
-        year_of_study: string;
-        student_id: string;
-        mobile_number: string;
-        created_at: string;
-      }
-    | undefined;
-
+): Promise<PublicUser> {
+  const res = await query(
+    `SELECT user_id, member_id, full_name, email, password_hash, college_name, department, year_of_study, student_id, mobile_number, created_at
+     FROM public.users WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  const current = res.rows[0];
   const nextEmail = input.email.trim().toLowerCase();
 
-  // If the signed-in user landed on a fresh serverless container whose /tmp DB
-  // doesn't hold their row yet, allow updating non-password profile fields and
-  // re-signing their session cookie safely instead of crashing with "Account not found".
   if (!current) {
     if (input.newPassword && input.newPassword.length > 0) {
-      throw new Error(
-        "Password change requires your active session database. Please log in again and retry.",
-      );
+      throw new Error("Account not found in database.");
     }
-    if (!sessionUser) {
-      throw new Error("Account not found.");
-    }
+    if (!sessionUser) throw new Error("Account not found.");
     return {
       ...sessionUser,
       fullName: input.fullName.trim(),
@@ -898,18 +569,19 @@ export function updateUserProfile(
     };
   }
 
-  if (nextEmail !== current.email.toLowerCase()) {
-    const dup = db
-      .prepare("SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ? LIMIT 1")
-      .get(nextEmail, userId);
-    if (dup) {
+  if (nextEmail !== String(current.email).toLowerCase()) {
+    const dup = await query(
+      `SELECT user_id FROM public.users WHERE LOWER(email) = $1 AND user_id != $2 LIMIT 1`,
+      [nextEmail, userId],
+    );
+    if (dup.rows.length > 0) {
       throw new DuplicateUserError("Another account already uses this email address.");
     }
   }
 
-  let nextPasswordHash = current.password_hash;
+  let nextPasswordHash = String(current.password_hash);
   if (input.newPassword && input.newPassword.length > 0) {
-    if (!input.currentPassword || !verifyPassword(input.currentPassword, current.password_hash)) {
+    if (!input.currentPassword || !verifyPassword(input.currentPassword, nextPasswordHash)) {
       throw new Error("Current password is incorrect.");
     }
     if (input.newPassword.length < 6) {
@@ -918,50 +590,34 @@ export function updateUserProfile(
     nextPasswordHash = hashPassword(input.newPassword);
   }
 
-  db.prepare(
-    `UPDATE users SET
-       full_name = ?,
-       email = ?,
-       email_key = ?,
-       password_hash = ?,
-       college_name = ?,
-       department = ?,
-       year_of_study = ?,
-       student_id = ?,
-       mobile_number = ?
-     WHERE user_id = ?`,
-  ).run(
-    input.fullName.trim(),
-    nextEmail,
-    nextEmail,
-    nextPasswordHash,
-    (input.collegeName ?? current.college_name ?? "").trim(),
-    input.department.trim(),
-    input.yearOfStudy.trim(),
-    input.studentId.trim(),
-    input.mobileNumber.trim(),
-    userId,
+  const updatedRes = await query(
+    `UPDATE public.users SET
+       full_name = $1,
+       email = $2,
+       email_key = $3,
+       password_hash = $4,
+       college_name = $5,
+       department = $6,
+       year_of_study = $7,
+       student_id = $8,
+       mobile_number = $9
+     WHERE user_id = $10
+     RETURNING user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at`,
+    [
+      input.fullName.trim(),
+      nextEmail,
+      nextEmail,
+      nextPasswordHash,
+      (input.collegeName ?? String(current.college_name ?? "")).trim(),
+      input.department.trim(),
+      input.yearOfStudy.trim(),
+      input.studentId.trim(),
+      input.mobileNumber.trim(),
+      userId,
+    ],
   );
 
-  const updated = db
-    .prepare(
-      `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
-       FROM users WHERE user_id = ? LIMIT 1`,
-    )
-    .get(userId) as {
-    user_id: string;
-    member_id: string;
-    full_name: string;
-    email: string;
-    college_name: string;
-    department: string;
-    year_of_study: string;
-    student_id: string;
-    mobile_number: string;
-    created_at: string;
-  };
-
-  return mapUserRow(updated);
+  return mapUserRow(updatedRes.rows[0]);
 }
 
 // =========================================================================
@@ -977,74 +633,48 @@ export interface PublicAdmin {
   createdAt: string;
 }
 
-export function verifyAdminCredentials(adminId: string, password: string): PublicAdmin | null {
-  const db = initDatabase();
-  const normalized = adminId.trim().toUpperCase();
-  const row = db
-    .prepare(
-      `SELECT admin_id, name, role, email, assigned_track_id, password_hash, created_at
-       FROM admins WHERE UPPER(admin_id) = ? OR LOWER(email) = LOWER(?) LIMIT 1`,
-    )
-    .get(normalized, adminId.trim()) as
-    | {
-        admin_id: string;
-        name: string;
-        role: string;
-        email: string;
-        assigned_track_id: string;
-        password_hash: string;
-        created_at: string;
-      }
-    | undefined;
-
-  if (!row) return null;
-  if (!verifyPassword(password, row.password_hash)) return null;
+function mapAdminRow(row: Record<string, unknown>): PublicAdmin {
   return {
-    adminId: row.admin_id,
-    name: row.name,
-    role: row.role,
-    email: row.email,
-    assignedTrackId: row.assigned_track_id || "all",
-    createdAt: row.created_at,
+    adminId: String(row.admin_id ?? ""),
+    name: String(row.name ?? ""),
+    role: String(row.role ?? ""),
+    email: String(row.email ?? ""),
+    assignedTrackId: String(row.assigned_track_id || "all"),
+    createdAt: toIso(row.created_at),
   };
 }
 
-export function createAdminSession(
+export async function verifyAdminCredentials(
+  adminId: string,
+  password: string,
+): Promise<PublicAdmin | null> {
+  await ensureSeeded();
+  const normalized = adminId.trim().toUpperCase();
+  const res = await query(
+    `SELECT admin_id, name, role, email, assigned_track_id, password_hash, created_at
+     FROM public.admins WHERE UPPER(admin_id) = $1 OR LOWER(email) = LOWER($2) LIMIT 1`,
+    [normalized, adminId.trim()],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  if (!verifyPassword(password, String(row.password_hash ?? ""))) return null;
+  return mapAdminRow(row);
+}
+
+export async function createAdminSession(
   adminId: string,
   fallbackAdmin?: PublicAdmin,
-): { token: string; expiresAt: string } {
-  const db = initDatabase();
+): Promise<{ token: string; expiresAt: string }> {
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + ADMIN_SESSION_DAYS * 24 * 60 * 60 * 1000);
 
-  const row = db
-    .prepare(
-      `SELECT admin_id, name, role, email, assigned_track_id, created_at
-       FROM admins WHERE UPPER(admin_id) = UPPER(?) LIMIT 1`,
-    )
-    .get(adminId) as
-    | {
-        admin_id: string;
-        name: string;
-        role: string;
-        email: string;
-        assigned_track_id: string;
-        created_at: string;
-      }
-    | undefined;
-
-  const adminPayload: PublicAdmin | null =
-    fallbackAdmin ??
-    (row
-      ? {
-          adminId: row.admin_id,
-          name: row.name,
-          role: row.role,
-          email: row.email,
-          assignedTrackId: row.assigned_track_id || "all",
-          createdAt: row.created_at,
-        }
-      : null);
+  const res = await query(
+    `SELECT admin_id, name, role, email, assigned_track_id, created_at
+     FROM public.admins WHERE UPPER(admin_id) = UPPER($1) LIMIT 1`,
+    [adminId],
+  );
+  const row = res.rows[0];
+  const adminPayload: PublicAdmin | null = fallbackAdmin ?? (row ? mapAdminRow(row) : null);
 
   const token = adminPayload
     ? signStatelessSession({
@@ -1058,10 +688,11 @@ export function createAdminSession(
 
   if (row) {
     try {
-      db.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").run(createdAt.toISOString());
-      db.prepare(
-        "INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-      ).run(tokenHash, row.admin_id, expiresAt.toISOString(), createdAt.toISOString());
+      await query(`DELETE FROM public.admin_sessions WHERE expires_at < now()`);
+      await query(
+        `INSERT INTO public.admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES ($1, $2, $3, $4)`,
+        [tokenHash, String(row.admin_id), expiresAt.toISOString(), createdAt.toISOString()],
+      );
     } catch (err) {
       console.error("createAdminSession DB write warning:", err);
     }
@@ -1070,48 +701,29 @@ export function createAdminSession(
   return { token, expiresAt: expiresAt.toISOString() };
 }
 
-export function getAdminBySessionToken(token: string | null | undefined): PublicAdmin | null {
+export async function getAdminBySessionToken(
+  token: string | null | undefined,
+): Promise<PublicAdmin | null> {
   if (!token || token.length < 20) return null;
-  const nowIso = new Date().toISOString();
-
   try {
-    const db = initDatabase();
     const tokenHash = hashSessionToken(token);
-    const row = db
-      .prepare(
-        `SELECT a.admin_id, a.name, a.role, a.email, a.assigned_track_id, a.created_at, s.expires_at
-         FROM admin_sessions s
-         JOIN admins a ON a.admin_id = s.admin_id
-         WHERE s.token_hash = ? LIMIT 1`,
-      )
-      .get(tokenHash) as
-      | {
-          admin_id: string;
-          name: string;
-          role: string;
-          email: string;
-          assigned_track_id: string;
-          created_at: string;
-          expires_at: string;
-        }
-      | undefined;
-
+    const res = await query(
+      `SELECT a.admin_id, a.name, a.role, a.email, a.assigned_track_id, a.created_at, s.expires_at
+       FROM public.admin_sessions s
+       JOIN public.admins a ON a.admin_id = s.admin_id
+       WHERE s.token_hash = $1 LIMIT 1`,
+      [tokenHash],
+    );
+    const row = res.rows[0];
     if (row) {
-      if (row.expires_at < nowIso) {
-        db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(tokenHash);
+      if (new Date(toIso(row.expires_at)).getTime() <= Date.now()) {
+        await query(`DELETE FROM public.admin_sessions WHERE token_hash = $1`, [tokenHash]);
         return null;
       }
-      return {
-        adminId: row.admin_id,
-        name: row.name,
-        role: row.role,
-        email: row.email,
-        assignedTrackId: row.assigned_track_id || "all",
-        createdAt: row.created_at,
-      };
+      return mapAdminRow(row);
     }
   } catch {
-    // Fall through to stateless HMAC verification
+    // fallback to signed session verification
   }
 
   const verified = verifyStatelessSession<{ kind?: string; exp?: number; data?: PublicAdmin }>(
@@ -1121,61 +733,32 @@ export function getAdminBySessionToken(token: string | null | undefined): Public
   return verified?.data ?? null;
 }
 
-export function listAdminAccounts(): PublicAdmin[] {
-  const db = initDatabase();
-  const rows = db
-    .prepare(
-      `SELECT admin_id, name, role, email, assigned_track_id, created_at
-       FROM admins ORDER BY created_at ASC`,
-    )
-    .all() as Array<{
-    admin_id: string;
-    name: string;
-    role: string;
-    email: string;
-    assigned_track_id: string;
-    created_at: string;
-  }>;
-
-  return rows.map((row) => ({
-    adminId: row.admin_id,
-    name: row.name,
-    role: row.role,
-    email: row.email,
-    assignedTrackId: row.assigned_track_id || "all",
-    createdAt: row.created_at,
-  }));
+export async function listAdminAccounts(): Promise<PublicAdmin[]> {
+  await ensureSeeded();
+  const res = await query(
+    `SELECT admin_id, name, role, email, assigned_track_id, created_at
+     FROM public.admins ORDER BY created_at ASC`,
+  );
+  return res.rows.map(mapAdminRow);
 }
 
-export function updateAdminProfile(
+export async function updateAdminProfile(
   adminId: string,
   input: { name: string; role: string; email: string },
   sessionAdmin?: PublicAdmin,
-): PublicAdmin {
-  const db = initDatabase();
+): Promise<PublicAdmin> {
   const normalizedId = adminId.trim().toUpperCase();
   const nextEmail = input.email.trim().toLowerCase();
 
-  const existing = db
-    .prepare(
-      `SELECT admin_id, name, role, email, assigned_track_id, created_at
-       FROM admins WHERE UPPER(admin_id) = ? LIMIT 1`,
-    )
-    .get(normalizedId) as
-    | {
-        admin_id: string;
-        name: string;
-        role: string;
-        email: string;
-        assigned_track_id: string;
-        created_at: string;
-      }
-    | undefined;
+  const res = await query(
+    `SELECT admin_id, name, role, email, assigned_track_id, created_at
+     FROM public.admins WHERE UPPER(admin_id) = $1 LIMIT 1`,
+    [normalizedId],
+  );
+  const existing = res.rows[0];
 
   if (!existing) {
-    if (!sessionAdmin) {
-      throw new Error(`Coordinator ID "${normalizedId}" not found.`);
-    }
+    if (!sessionAdmin) throw new Error(`Coordinator ID "${normalizedId}" not found.`);
     return {
       ...sessionAdmin,
       name: input.name.trim(),
@@ -1184,84 +767,51 @@ export function updateAdminProfile(
     };
   }
 
-  if (nextEmail !== existing.email.toLowerCase()) {
-    const dupEmail = db
-      .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? AND UPPER(admin_id) != ? LIMIT 1")
-      .get(nextEmail, normalizedId);
-    if (dupEmail) {
+  if (nextEmail !== String(existing.email).toLowerCase()) {
+    const dupEmail = await query(
+      `SELECT admin_id FROM public.admins WHERE LOWER(email) = $1 AND UPPER(admin_id) != $2 LIMIT 1`,
+      [nextEmail, normalizedId],
+    );
+    if (dupEmail.rows.length > 0) {
       throw new Error("Another coordinator account already uses this email address.");
     }
   }
 
-  const nextName = input.name.trim();
-  const nextRole = input.role.trim() || existing.role;
-
-  db.prepare("UPDATE admins SET name = ?, role = ?, email = ? WHERE UPPER(admin_id) = ?").run(
-    nextName,
-    nextRole,
-    nextEmail,
-    normalizedId,
+  const updated = await query(
+    `UPDATE public.admins SET name = $1, role = $2, email = $3 WHERE UPPER(admin_id) = $4
+     RETURNING admin_id, name, role, email, assigned_track_id, created_at`,
+    [input.name.trim(), input.role.trim() || String(existing.role), nextEmail, normalizedId],
   );
-
-  return {
-    adminId: existing.admin_id,
-    name: nextName,
-    role: nextRole,
-    email: nextEmail,
-    assignedTrackId: existing.assigned_track_id || "all",
-    createdAt: existing.created_at,
-  };
+  return mapAdminRow(updated.rows[0]);
 }
 
-export function changeAdminPassword(
+export async function changeAdminPassword(
   adminId: string,
   currentPassword: string,
   newPassword: string,
-): PublicAdmin {
-  const db = initDatabase();
-  const row = db
-    .prepare(
-      `SELECT admin_id, name, role, email, assigned_track_id, password_hash, created_at
-       FROM admins WHERE UPPER(admin_id) = UPPER(?) LIMIT 1`,
-    )
-    .get(adminId.trim()) as
-    | {
-        admin_id: string;
-        name: string;
-        role: string;
-        email: string;
-        assigned_track_id: string;
-        password_hash: string;
-        created_at: string;
-      }
-    | undefined;
-
-  if (!row) {
-    throw new Error("Coordinator account not found in database.");
-  }
-  if (!verifyPassword(currentPassword, row.password_hash)) {
+): Promise<PublicAdmin> {
+  const res = await query(
+    `SELECT admin_id, name, role, email, assigned_track_id, password_hash, created_at
+     FROM public.admins WHERE UPPER(admin_id) = UPPER($1) LIMIT 1`,
+    [adminId.trim()],
+  );
+  const row = res.rows[0];
+  if (!row) throw new Error("Coordinator account not found in database.");
+  if (!verifyPassword(currentPassword, String(row.password_hash ?? ""))) {
     throw new Error("Current password is incorrect.");
   }
   if (newPassword.length < 6) {
     throw new Error("New password must be at least 6 characters.");
   }
 
-  db.prepare("UPDATE admins SET password_hash = ? WHERE admin_id = ?").run(
+  await query(`UPDATE public.admins SET password_hash = $1 WHERE admin_id = $2`, [
     hashPassword(newPassword),
-    row.admin_id,
-  );
-
-  return {
-    adminId: row.admin_id,
-    name: row.name,
-    role: row.role,
-    email: row.email,
-    assignedTrackId: row.assigned_track_id || "all",
-    createdAt: row.created_at,
-  };
+    String(row.admin_id),
+  ]);
+  return mapAdminRow(row);
 }
 
-function nextCoordinatorLoginId(db: DatabaseSync, assignedTrackId: string): string {
+async function nextCoordinatorLoginId(assignedTrackId: string): Promise<string> {
   const prefixMap: Record<string, string> = {
     innovation: "COORD-INNO-",
     entrepreneurship: "COORD-ENTR-",
@@ -1270,60 +820,53 @@ function nextCoordinatorLoginId(db: DatabaseSync, assignedTrackId: string): stri
     creative: "COORD-CREA-",
   };
   const prefix = prefixMap[assignedTrackId] ?? "COORD-";
-  const rows = db
-    .prepare("SELECT admin_id FROM admins WHERE UPPER(admin_id) LIKE ?")
-    .all(`${prefix}%`) as Array<{ admin_id: string }>;
-
+  const res = await query<{ admin_id: string }>(
+    `SELECT admin_id FROM public.admins WHERE UPPER(admin_id) LIKE $1`,
+    [`${prefix}%`],
+  );
   let maxNum = 0;
-  for (const r of rows) {
+  for (const r of res.rows) {
     const tail = r.admin_id.toUpperCase().slice(prefix.length);
     const n = Number.parseInt(tail, 10);
-    if (Number.isFinite(n) && n > maxNum) {
-      maxNum = n;
-    }
+    if (Number.isFinite(n) && n > maxNum) maxNum = n;
   }
   return `${prefix}${String(maxNum + 1).padStart(2, "0")}`;
 }
 
-export function createAdminAccount(input: {
+export async function createAdminAccount(input: {
   adminId?: string;
   name: string;
   role: string;
   email?: string;
   password: string;
   assignedTrackId: string;
-}): PublicAdmin {
-  const db = initDatabase();
+}): Promise<PublicAdmin> {
   const track = input.assignedTrackId.trim() || "all";
   const adminId = input.adminId?.trim()
     ? input.adminId.trim().toUpperCase()
-    : nextCoordinatorLoginId(db, track);
+    : await nextCoordinatorLoginId(track);
   const email = (input.email?.trim() || `${adminId.toLowerCase()}@sparkverse.edu`).toLowerCase();
-  const createdAt = new Date().toISOString();
-  const existing = db
-    .prepare("SELECT admin_id FROM admins WHERE UPPER(admin_id) = ? LIMIT 1")
-    .get(adminId);
-  if (existing) {
+
+  const existing = await query(
+    `SELECT admin_id FROM public.admins WHERE UPPER(admin_id) = $1 LIMIT 1`,
+    [adminId],
+  );
+  if (existing.rows.length > 0) {
     throw new Error(`Coordinator ID "${adminId}" already exists.`);
   }
-  const existingEmail = db
-    .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? LIMIT 1")
-    .get(email);
-  if (existingEmail) {
+  const existingEmail = await query(
+    `SELECT admin_id FROM public.admins WHERE LOWER(email) = $1 LIMIT 1`,
+    [email],
+  );
+  if (existingEmail.rows.length > 0) {
     throw new Error(`A coordinator with email "${email}" already exists.`);
   }
 
-  db.prepare(
-    `INSERT INTO admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    adminId,
-    input.name.trim(),
-    input.role.trim(),
-    email,
-    hashPassword(input.password),
-    track,
-    createdAt,
+  const createdAt = new Date().toISOString();
+  await query(
+    `INSERT INTO public.admins (admin_id, name, role, email, password_hash, assigned_track_id, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [adminId, input.name.trim(), input.role.trim(), email, hashPassword(input.password), track, createdAt],
   );
 
   return {
@@ -1336,89 +879,61 @@ export function createAdminAccount(input: {
   };
 }
 
-export function updateAdminAccount(input: {
+export async function updateAdminAccount(input: {
   adminId: string;
   name: string;
   role: string;
   email?: string;
   assignedTrackId: string;
   password?: string;
-}): PublicAdmin {
-  const db = initDatabase();
+}): Promise<PublicAdmin> {
   const adminId = input.adminId.trim().toUpperCase();
-  const existing = db
-    .prepare(
-      `SELECT admin_id, name, role, email, password_hash, assigned_track_id, created_at
-       FROM admins WHERE UPPER(admin_id) = ? LIMIT 1`,
-    )
-    .get(adminId) as
-    | {
-        admin_id: string;
-        name: string;
-        role: string;
-        email: string;
-        password_hash: string;
-        assigned_track_id: string;
-        created_at: string;
-      }
-    | undefined;
-
-  if (!existing) {
-    throw new Error(`Coordinator ID "${adminId}" not found.`);
-  }
+  const res = await query(
+    `SELECT admin_id, name, role, email, password_hash, assigned_track_id, created_at
+     FROM public.admins WHERE UPPER(admin_id) = $1 LIMIT 1`,
+    [adminId],
+  );
+  const existing = res.rows[0];
+  if (!existing) throw new Error(`Coordinator ID "${adminId}" not found.`);
 
   const nextTrack = adminId === "COORD-01" ? "all" : input.assignedTrackId.trim() || "all";
-  const nextEmail = (input.email?.trim() || existing.email).toLowerCase();
-  if (nextEmail !== existing.email.toLowerCase()) {
-    const dupEmail = db
-      .prepare("SELECT admin_id FROM admins WHERE LOWER(email) = ? AND UPPER(admin_id) != ? LIMIT 1")
-      .get(nextEmail, adminId);
-    if (dupEmail) {
+  const nextEmail = (input.email?.trim() || String(existing.email)).toLowerCase();
+  if (nextEmail !== String(existing.email).toLowerCase()) {
+    const dupEmail = await query(
+      `SELECT admin_id FROM public.admins WHERE LOWER(email) = $1 AND UPPER(admin_id) != $2 LIMIT 1`,
+      [nextEmail, adminId],
+    );
+    if (dupEmail.rows.length > 0) {
       throw new Error(`Another coordinator already uses email "${nextEmail}".`);
     }
   }
   const nextPasswordHash =
     input.password && input.password.trim().length > 0
       ? hashPassword(input.password)
-      : existing.password_hash;
+      : String(existing.password_hash);
 
-  db.prepare(
-    `UPDATE admins
-     SET name = ?, role = ?, email = ?, assigned_track_id = ?, password_hash = ?
-     WHERE UPPER(admin_id) = ?`,
-  ).run(
-    input.name.trim(),
-    input.role.trim() || existing.role,
-    nextEmail,
-    nextTrack,
-    nextPasswordHash,
-    adminId,
+  const updated = await query(
+    `UPDATE public.admins
+     SET name = $1, role = $2, email = $3, assigned_track_id = $4, password_hash = $5
+     WHERE UPPER(admin_id) = $6
+     RETURNING admin_id, name, role, email, assigned_track_id, created_at`,
+    [input.name.trim(), input.role.trim() || String(existing.role), nextEmail, nextTrack, nextPasswordHash, adminId],
   );
-
-  return {
-    adminId: existing.admin_id,
-    name: input.name.trim(),
-    role: input.role.trim() || existing.role,
-    email: nextEmail,
-    assignedTrackId: nextTrack,
-    createdAt: existing.created_at,
-  };
+  return mapAdminRow(updated.rows[0]);
 }
 
-export function deleteAdminAccount(adminId: string): boolean {
-  const db = initDatabase();
+export async function deleteAdminAccount(adminId: string): Promise<boolean> {
   const normalized = adminId.trim().toUpperCase();
   if (normalized === "COORD-01") {
     throw new Error("Chief Admin account COORD-01 cannot be deleted.");
   }
-  const res = db.prepare("DELETE FROM admins WHERE UPPER(admin_id) = ?").run(normalized);
-  return Number(res.changes) > 0;
+  const res = await query(`DELETE FROM public.admins WHERE UPPER(admin_id) = $1`, [normalized]);
+  return (res.rowCount ?? 0) > 0;
 }
 
-export function deleteAdminSession(token: string | null | undefined): void {
+export async function deleteAdminSession(token: string | null | undefined): Promise<void> {
   if (!token) return;
-  const db = initDatabase();
-  db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashSessionToken(token));
+  await query(`DELETE FROM public.admin_sessions WHERE token_hash = $1`, [hashSessionToken(token)]);
 }
 
 // =========================================================================
@@ -1438,52 +953,38 @@ export interface CoordinatorRecord {
   updatedAt: string;
 }
 
-export function listCoordinators(trackId?: string): CoordinatorRecord[] {
-  const db = initDatabase();
-  const rows = (
-    trackId
-      ? db
-          .prepare(
-            `SELECT id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at
-             FROM coordinators WHERE track_id = ? OR track_id = 'all'
-             ORDER BY sort_order ASC, updated_at DESC`,
-          )
-          .all(trackId)
-      : db
-          .prepare(
-            `SELECT id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at
-             FROM coordinators
-             ORDER BY track_id ASC, sort_order ASC, updated_at DESC`,
-          )
-          .all()
-  ) as Array<{
-    id: string;
-    track_id: string;
-    name: string;
-    role: string;
-    association: string;
-    phone: string;
-    email: string;
-    photo_url: string;
-    sort_order: number;
-    updated_at: string;
-  }>;
-
-  return rows.map((row) => ({
-    id: row.id,
-    trackId: row.track_id,
-    name: row.name,
-    role: row.role,
-    association: row.association,
-    phone: row.phone,
-    email: row.email,
-    photoUrl: row.photo_url,
-    sortOrder: row.sort_order,
-    updatedAt: row.updated_at,
-  }));
+function mapCoordinatorRow(row: Record<string, unknown>): CoordinatorRecord {
+  return {
+    id: String(row.id ?? ""),
+    trackId: String(row.track_id ?? "all"),
+    name: String(row.name ?? ""),
+    role: String(row.role ?? ""),
+    association: String(row.association ?? ""),
+    phone: String(row.phone ?? ""),
+    email: String(row.email ?? ""),
+    photoUrl: String(row.photo_url ?? ""),
+    sortOrder: Number(row.sort_order ?? 0),
+    updatedAt: toIso(row.updated_at),
+  };
 }
 
-export function upsertCoordinator(input: {
+export async function listCoordinators(trackId?: string): Promise<CoordinatorRecord[]> {
+  const res = trackId
+    ? await query(
+        `SELECT id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at
+         FROM public.coordinators WHERE track_id = $1 OR track_id = 'all'
+         ORDER BY sort_order ASC, updated_at DESC`,
+        [trackId],
+      )
+    : await query(
+        `SELECT id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at
+         FROM public.coordinators
+         ORDER BY track_id ASC, sort_order ASC, updated_at DESC`,
+      );
+  return res.rows.map(mapCoordinatorRow);
+}
+
+export async function upsertCoordinator(input: {
   id?: string;
   trackId: string;
   name: string;
@@ -1493,36 +994,36 @@ export function upsertCoordinator(input: {
   email: string;
   photoUrl: string;
   sortOrder?: number;
-}): CoordinatorRecord {
-  const db = initDatabase();
+}): Promise<CoordinatorRecord> {
   const id = input.id?.trim() || `coord_${crypto.randomBytes(6).toString("hex")}`;
   const updatedAt = new Date().toISOString();
   const sortOrder = typeof input.sortOrder === "number" ? input.sortOrder : 0;
 
-  db.prepare(
-    `INSERT INTO coordinators (id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       track_id = excluded.track_id,
-       name = excluded.name,
-       role = excluded.role,
-       association = excluded.association,
-       phone = excluded.phone,
-       email = excluded.email,
-       photo_url = excluded.photo_url,
-       sort_order = excluded.sort_order,
-       updated_at = excluded.updated_at`,
-  ).run(
-    id,
-    input.trackId.trim() || "all",
-    input.name.trim(),
-    input.role.trim(),
-    input.association.trim(),
-    input.phone.trim(),
-    input.email.trim(),
-    input.photoUrl.trim(),
-    sortOrder,
-    updatedAt,
+  await query(
+    `INSERT INTO public.coordinators (id, track_id, name, role, association, phone, email, photo_url, sort_order, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     ON CONFLICT (id) DO UPDATE SET
+       track_id = EXCLUDED.track_id,
+       name = EXCLUDED.name,
+       role = EXCLUDED.role,
+       association = EXCLUDED.association,
+       phone = EXCLUDED.phone,
+       email = EXCLUDED.email,
+       photo_url = EXCLUDED.photo_url,
+       sort_order = EXCLUDED.sort_order,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      id,
+      input.trackId.trim() || "all",
+      input.name.trim(),
+      input.role.trim(),
+      input.association.trim(),
+      input.phone.trim(),
+      input.email.trim(),
+      input.photoUrl.trim(),
+      sortOrder,
+      updatedAt,
+    ],
   );
 
   return {
@@ -1539,46 +1040,47 @@ export function upsertCoordinator(input: {
   };
 }
 
-export function deleteCoordinator(id: string): boolean {
-  const db = initDatabase();
-  const res = db.prepare("DELETE FROM coordinators WHERE id = ?").run(id);
-  return Number(res.changes) > 0;
+export async function deleteCoordinator(id: string): Promise<boolean> {
+  const res = await query(`DELETE FROM public.coordinators WHERE id = $1`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // =========================================================================
 // Site CMS Content
 // =========================================================================
 
-import { mergeSiteContent, type SiteContent, type SiteSectionKey } from "@/lib/cms";
-
-export function getSiteContent(): SiteContent {
-  const db = initDatabase();
-  const rows = db
-    .prepare("SELECT section_key, data_json FROM site_content")
-    .all() as Array<{ section_key: string; data_json: string }>;
-
+export async function getSiteContent(): Promise<SiteContent> {
+  const res = await query<{ section_key: string; data_json: unknown }>(
+    `SELECT section_key, data_json FROM public.site_content`,
+  );
   const partial: Partial<Record<SiteSectionKey, unknown>> = {};
-  for (const row of rows) {
-    try {
-      partial[row.section_key as SiteSectionKey] = JSON.parse(row.data_json);
-    } catch {
-      // ignore malformed JSON
+  for (const row of res.rows) {
+    if (typeof row.data_json === "string") {
+      try {
+        partial[row.section_key as SiteSectionKey] = JSON.parse(row.data_json);
+      } catch {
+        // ignore malformed JSON
+      }
+    } else if (row.data_json && typeof row.data_json === "object") {
+      partial[row.section_key as SiteSectionKey] = row.data_json;
     }
   }
   return mergeSiteContent(partial);
 }
 
-export function saveSiteContentSection(sectionKey: SiteSectionKey, data: unknown): SiteContent {
-  const db = initDatabase();
+export async function saveSiteContentSection(
+  sectionKey: SiteSectionKey,
+  data: unknown,
+): Promise<SiteContent> {
   const updatedAt = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO site_content (section_key, data_json, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(section_key) DO UPDATE SET
-       data_json = excluded.data_json,
-       updated_at = excluded.updated_at`,
-  ).run(sectionKey, JSON.stringify(data), updatedAt);
-
+  await query(
+    `INSERT INTO public.site_content (section_key, data_json, updated_at)
+     VALUES ($1, $2::jsonb, $3)
+     ON CONFLICT (section_key) DO UPDATE SET
+       data_json = EXCLUDED.data_json,
+       updated_at = EXCLUDED.updated_at`,
+    [sectionKey, JSON.stringify(data), updatedAt],
+  );
   return getSiteContent();
 }
 
@@ -1595,50 +1097,44 @@ export interface UploadRecord {
   createdAt: string;
 }
 
-export function saveUpload(input: {
+export async function saveUpload(input: {
   filename: string;
   mimeType: string;
   data: Uint8Array;
-}): { id: string; url: string; sizeBytes: number } {
-  const db = initDatabase();
+}): Promise<{ id: string; url: string; sizeBytes: number }> {
   const id = `upl_${crypto.randomBytes(8).toString("hex")}`;
   const createdAt = new Date().toISOString();
+  const buf = Buffer.from(input.data);
 
-  db.prepare(
-    `INSERT INTO uploads (id, filename, mime_type, data, size_bytes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(id, input.filename, input.mimeType, input.data, input.data.byteLength, createdAt);
+  await query(
+    `INSERT INTO public.uploads (id, filename, mime_type, data, size_bytes, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [id, input.filename, input.mimeType, buf, buf.byteLength, createdAt],
+  );
 
   return {
     id,
     url: `/api/uploads/${id}`,
-    sizeBytes: input.data.byteLength,
+    sizeBytes: buf.byteLength,
   };
 }
 
-export function getUploadById(id: string): UploadRecord | null {
-  const db = initDatabase();
-  const row = db
-    .prepare("SELECT id, filename, mime_type, data, size_bytes, created_at FROM uploads WHERE id = ? LIMIT 1")
-    .get(id) as
-    | {
-        id: string;
-        filename: string;
-        mime_type: string;
-        data: Uint8Array;
-        size_bytes: number;
-        created_at: string;
-      }
-    | undefined;
-
+export async function getUploadById(id: string): Promise<UploadRecord | null> {
+  const res = await query(
+    `SELECT id, filename, mime_type, data, size_bytes, created_at FROM public.uploads WHERE id = $1 LIMIT 1`,
+    [id],
+  );
+  const row = res.rows[0];
   if (!row) return null;
+  const raw = row.data;
+  const data = raw instanceof Uint8Array ? raw : Buffer.from(raw as ArrayBuffer);
   return {
-    id: row.id,
-    filename: row.filename,
-    mimeType: row.mime_type,
-    data: row.data,
-    sizeBytes: row.size_bytes,
-    createdAt: row.created_at,
+    id: String(row.id),
+    filename: String(row.filename),
+    mimeType: String(row.mime_type),
+    data,
+    sizeBytes: Number(row.size_bytes ?? data.byteLength),
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -1677,41 +1173,6 @@ export interface RegistrationSummary {
   submittedAt: string;
 }
 
-export function getRegistrationsByStudent(email: string, studentId: string): RegistrationSummary[] {
-  const db = initDatabase();
-  const rows = db
-    .prepare(
-      `SELECT * FROM registrations
-       WHERE LOWER(email) = LOWER(?) OR (? != '' AND UPPER(student_id) = UPPER(?))
-       ORDER BY created_at DESC`,
-    )
-    .all(email.trim(), studentId.trim(), studentId.trim()) as Array<Record<string, unknown>>;
-  return rows.map(mapRegistrationSummary);
-}
-
-export function listAllRegistrations(trackFilter?: string): RegistrationSummary[] {
-  const db = initDatabase();
-  const scopedTrack = trackFilter && trackFilter !== "all" ? trackFilter.trim() : "";
-  const rows = (
-    scopedTrack
-      ? db
-          .prepare(`SELECT * FROM registrations WHERE track_id = ? ORDER BY created_at DESC`)
-          .all(scopedTrack)
-      : db.prepare(`SELECT * FROM registrations ORDER BY created_at DESC`).all()
-  ) as Array<Record<string, unknown>>;
-  return rows.map(mapRegistrationSummary);
-}
-
-export interface ParticipantLookupResult {
-  found: boolean;
-  participantKey: string;
-  memberId: string;
-  registrationId: string;
-  user: PublicUser | null;
-  registrations: RegistrationSummary[];
-  attendance: AttendanceRecord | null;
-}
-
 function mapRegistrationSummary(row: Record<string, unknown>): RegistrationSummary {
   return {
     registrationId: String(row.registration_id ?? ""),
@@ -1730,7 +1191,7 @@ function mapRegistrationSummary(row: Record<string, unknown>): RegistrationSumma
     teamMembers: row.team_members ? String(row.team_members) : null,
     relevantSkills: String(row.relevant_skills ?? ""),
     motivation: String(row.motivation ?? ""),
-    submittedAt: String(row.created_at ?? ""),
+    submittedAt: toIso(row.created_at),
   };
 }
 
@@ -1743,12 +1204,47 @@ function mapAttendanceRow(row: Record<string, unknown>): AttendanceRecord {
     fullName: String(row.full_name ?? ""),
     trackId: String(row.track_id ?? ""),
     checkedInBy: String(row.checked_in_by ?? ""),
-    checkedInAt: String(row.checked_in_at ?? ""),
+    checkedInAt: toIso(row.checked_in_at),
   };
 }
 
-export function lookupParticipantForAttendance(rawCode: string): ParticipantLookupResult {
-  const db = initDatabase();
+export async function getRegistrationsByStudent(
+  email: string,
+  studentId: string,
+): Promise<RegistrationSummary[]> {
+  const res = await query(
+    `SELECT * FROM public.registrations
+     WHERE LOWER(email) = LOWER($1) OR ($2 <> '' AND UPPER(student_id) = UPPER($2))
+     ORDER BY created_at DESC`,
+    [email.trim(), studentId.trim()],
+  );
+  return res.rows.map(mapRegistrationSummary);
+}
+
+export async function listAllRegistrations(trackFilter?: string): Promise<RegistrationSummary[]> {
+  const scopedTrack = trackFilter && trackFilter !== "all" ? trackFilter.trim() : "";
+  const res = scopedTrack
+    ? await query(
+        `SELECT * FROM public.registrations WHERE track_id = $1 ORDER BY created_at DESC`,
+        [scopedTrack],
+      )
+    : await query(`SELECT * FROM public.registrations ORDER BY created_at DESC`);
+  return res.rows.map(mapRegistrationSummary);
+}
+
+export interface ParticipantLookupResult {
+  found: boolean;
+  participantKey: string;
+  memberId: string;
+  registrationId: string;
+  user: PublicUser | null;
+  registrations: RegistrationSummary[];
+  attendance: AttendanceRecord | null;
+}
+
+export async function lookupParticipantForAttendance(
+  rawCode: string,
+): Promise<ParticipantLookupResult> {
   const trimmed = rawCode.trim();
   if (!trimmed) {
     return {
@@ -1774,75 +1270,38 @@ export function lookupParticipantForAttendance(rawCode: string): ParticipantLook
     lookupToken = trimmed.slice("SPARKVERSE:COORD:".length).trim();
   }
 
-  // 1. Try matching a student user by member_id, email, or student_id
-  const userRow = db
-    .prepare(
-      `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
-       FROM users
-       WHERE UPPER(member_id) = UPPER(?) OR LOWER(email) = LOWER(?) OR UPPER(student_id) = UPPER(?)
-       LIMIT 1`,
-    )
-    .get(lookupToken, lookupToken, lookupToken) as
-    | {
-        user_id: string;
-        member_id: string;
-        full_name: string;
-        email: string;
-        college_name: string;
-        department: string;
-        year_of_study: string;
-        student_id: string;
-        mobile_number: string;
-        created_at: string;
-      }
-    | undefined;
+  const userRes = await query(
+    `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
+     FROM public.users
+     WHERE UPPER(member_id) = UPPER($1) OR LOWER(email) = LOWER($1) OR UPPER(student_id) = UPPER($1)
+     LIMIT 1`,
+    [lookupToken],
+  );
+  let user: PublicUser | null = userRes.rows[0] ? mapUserRow(userRes.rows[0]) : null;
 
-  let user: PublicUser | null = userRow ? mapUserRow(userRow) : null;
-
-  // 2. Try matching registrations by registration_id, or by the matched user's email / student_id
-  const regRowsByToken = db
-    .prepare(
-      `SELECT * FROM registrations
-       WHERE UPPER(registration_id) = UPPER(?) OR LOWER(email) = LOWER(?) OR UPPER(student_id) = UPPER(?)
-       ORDER BY created_at DESC`,
-    )
-    .all(lookupToken, lookupToken, lookupToken) as Array<Record<string, unknown>>;
-
-  let registrations = regRowsByToken.map(mapRegistrationSummary);
+  const regRes = await query(
+    `SELECT * FROM public.registrations
+     WHERE UPPER(registration_id) = UPPER($1) OR LOWER(email) = LOWER($1) OR UPPER(student_id) = UPPER($1)
+     ORDER BY created_at DESC`,
+    [lookupToken],
+  );
+  let registrations = regRes.rows.map(mapRegistrationSummary);
 
   if (!user && registrations.length > 0) {
-    const firstEmail = registrations[0].email;
-    const byEmail = db
-      .prepare(
-        `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
-         FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`,
-      )
-      .get(firstEmail) as
-      | {
-          user_id: string;
-          member_id: string;
-          full_name: string;
-          email: string;
-          college_name: string;
-          department: string;
-          year_of_study: string;
-          student_id: string;
-          mobile_number: string;
-          created_at: string;
-        }
-      | undefined;
-    if (byEmail) {
-      user = mapUserRow(byEmail);
-    }
+    const byEmail = await query(
+      `SELECT user_id, member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number, created_at
+       FROM public.users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [registrations[0].email],
+    );
+    if (byEmail.rows[0]) user = mapUserRow(byEmail.rows[0]);
   }
 
   if (user && registrations.length === 0) {
-    const byUserEmail = db
-      .prepare(
-        `SELECT * FROM registrations WHERE LOWER(email) = LOWER(?) ORDER BY created_at DESC`,
-      )
-      .all(user.email) as Array<Record<string, unknown>>;
-    registrations = byUserEmail.map(mapRegistrationSummary);
+    const byUserEmail = await query(
+      `SELECT * FROM public.registrations WHERE LOWER(email) = LOWER($1) ORDER BY created_at DESC`,
+      [user.email],
+    );
+    registrations = byUserEmail.rows.map(mapRegistrationSummary);
   }
 
   if (!user && registrations.length === 0) {
@@ -1861,17 +1320,14 @@ export function lookupParticipantForAttendance(rawCode: string): ParticipantLook
   const registrationId = registrations[0]?.registrationId || "";
   const participantKey = memberId || registrationId;
 
-  const attRow = db
-    .prepare(
-      `SELECT * FROM attendance
-       WHERE UPPER(participant_key) = UPPER(?)
-          OR (? != '' AND UPPER(member_id) = UPPER(?))
-          OR (? != '' AND UPPER(registration_id) = UPPER(?))
-       LIMIT 1`,
-    )
-    .get(participantKey, memberId, memberId, registrationId, registrationId) as
-    | Record<string, unknown>
-    | undefined;
+  const attRes = await query(
+    `SELECT * FROM public.attendance
+     WHERE UPPER(participant_key) = UPPER($1)
+        OR ($2 <> '' AND UPPER(member_id) = UPPER($2))
+        OR ($3 <> '' AND UPPER(registration_id) = UPPER($3))
+     LIMIT 1`,
+    [participantKey, memberId, registrationId],
+  );
 
   return {
     found: true,
@@ -1880,55 +1336,52 @@ export function lookupParticipantForAttendance(rawCode: string): ParticipantLook
     registrationId,
     user,
     registrations,
-    attendance: attRow ? mapAttendanceRow(attRow) : null,
+    attendance: attRes.rows[0] ? mapAttendanceRow(attRes.rows[0]) : null,
   };
 }
 
-export function markParticipantAttendance(input: {
+export async function markParticipantAttendance(input: {
   participantKey: string;
   memberId: string;
   registrationId: string;
   fullName: string;
   trackId: string;
   checkedInBy: string;
-}): AttendanceRecord {
-  const db = initDatabase();
+}): Promise<AttendanceRecord> {
   const id = `att_${crypto.randomBytes(6).toString("hex")}`;
   const checkedInAt = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO attendance (id, participant_key, member_id, registration_id, full_name, track_id, checked_in_by, checked_in_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(participant_key) DO UPDATE SET
-       member_id = excluded.member_id,
-       registration_id = excluded.registration_id,
-       full_name = excluded.full_name,
-       track_id = excluded.track_id,
-       checked_in_by = excluded.checked_in_by,
-       checked_in_at = excluded.checked_in_at`,
-  ).run(
-    id,
-    input.participantKey.trim(),
-    input.memberId.trim(),
-    input.registrationId.trim(),
-    input.fullName.trim(),
-    input.trackId.trim() || "general",
-    input.checkedInBy.trim(),
-    checkedInAt,
+  const res = await query(
+    `INSERT INTO public.attendance (id, participant_key, member_id, registration_id, full_name, track_id, checked_in_by, checked_in_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (participant_key) DO UPDATE SET
+       member_id = EXCLUDED.member_id,
+       registration_id = EXCLUDED.registration_id,
+       full_name = EXCLUDED.full_name,
+       track_id = EXCLUDED.track_id,
+       checked_in_by = EXCLUDED.checked_in_by,
+       checked_in_at = EXCLUDED.checked_in_at
+     RETURNING *`,
+    [
+      id,
+      input.participantKey.trim(),
+      input.memberId.trim(),
+      input.registrationId.trim(),
+      input.fullName.trim(),
+      input.trackId.trim() || "general",
+      input.checkedInBy.trim(),
+      checkedInAt,
+    ],
   );
-
-  const row = db
-    .prepare("SELECT * FROM attendance WHERE participant_key = ? LIMIT 1")
-    .get(input.participantKey.trim()) as Record<string, unknown>;
-  return mapAttendanceRow(row);
+  return mapAttendanceRow(res.rows[0]);
 }
 
-export function unmarkParticipantAttendance(participantKey: string): boolean {
-  const db = initDatabase();
-  const res = db
-    .prepare("DELETE FROM attendance WHERE UPPER(participant_key) = UPPER(?)")
-    .run(participantKey.trim());
-  return Number(res.changes) > 0;
+export async function unmarkParticipantAttendance(participantKey: string): Promise<boolean> {
+  const res = await query(
+    `DELETE FROM public.attendance WHERE UPPER(participant_key) = UPPER($1)`,
+    [participantKey.trim()],
+  );
+  return (res.rowCount ?? 0) > 0;
 }
 
 export interface RosterEntry {
@@ -1947,31 +1400,22 @@ export interface RosterEntry {
   checkedInBy: string | null;
 }
 
-export function listAttendanceRoster(trackFilter?: string): RosterEntry[] {
-  const db = initDatabase();
+export async function listAttendanceRoster(trackFilter?: string): Promise<RosterEntry[]> {
   const scopedTrack = trackFilter && trackFilter !== "all" ? trackFilter.trim() : "";
 
-  const usersRows = db
-    .prepare(
+  const [usersRes, regRes, attRes] = await Promise.all([
+    query(
       `SELECT member_id, full_name, email, college_name, department, year_of_study, student_id, mobile_number
-       FROM users ORDER BY member_id ASC`,
-    )
-    .all() as Array<Record<string, unknown>>;
-
-  const regRows = (
+       FROM public.users ORDER BY member_id ASC`,
+    ),
     scopedTrack
-      ? db
-          .prepare(`SELECT * FROM registrations WHERE track_id = ? ORDER BY created_at DESC`)
-          .all(scopedTrack)
-      : db.prepare(`SELECT * FROM registrations ORDER BY created_at DESC`).all()
-  ) as Array<Record<string, unknown>>;
-
-  const attRows = db
-    .prepare(`SELECT * FROM attendance`)
-    .all() as Array<Record<string, unknown>>;
+      ? query(`SELECT * FROM public.registrations WHERE track_id = $1 ORDER BY created_at DESC`, [scopedTrack])
+      : query(`SELECT * FROM public.registrations ORDER BY created_at DESC`),
+    query(`SELECT * FROM public.attendance`),
+  ]);
 
   const attByKey = new Map<string, AttendanceRecord>();
-  for (const row of attRows) {
+  for (const row of attRes.rows) {
     const rec = mapAttendanceRow(row);
     attByKey.set(rec.participantKey.toUpperCase(), rec);
     if (rec.memberId) attByKey.set(rec.memberId.toUpperCase(), rec);
@@ -1979,7 +1423,7 @@ export function listAttendanceRoster(trackFilter?: string): RosterEntry[] {
   }
 
   const regsByEmail = new Map<string, RegistrationSummary[]>();
-  for (const row of regRows) {
+  for (const row of regRes.rows) {
     const reg = mapRegistrationSummary(row);
     const key = reg.email.toLowerCase();
     const arr = regsByEmail.get(key) ?? [];
@@ -1990,13 +1434,11 @@ export function listAttendanceRoster(trackFilter?: string): RosterEntry[] {
   const seenEmails = new Set<string>();
   const roster: RosterEntry[] = [];
 
-  for (const u of usersRows) {
+  for (const u of usersRes.rows) {
     const memberId = String(u.member_id ?? "");
     const email = String(u.email ?? "");
     const userRegs = regsByEmail.get(email.toLowerCase()) ?? [];
-    if (scopedTrack && userRegs.length === 0) {
-      continue;
-    }
+    if (scopedTrack && userRegs.length === 0) continue;
     seenEmails.add(email.toLowerCase());
     const primaryReg = userRegs[0];
     const att =
@@ -2020,7 +1462,7 @@ export function listAttendanceRoster(trackFilter?: string): RosterEntry[] {
     });
   }
 
-  for (const row of regRows) {
+  for (const row of regRes.rows) {
     const reg = mapRegistrationSummary(row);
     if (seenEmails.has(reg.email.toLowerCase())) continue;
     const att = attByKey.get(reg.registrationId.toUpperCase());
